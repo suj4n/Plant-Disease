@@ -163,4 +163,40 @@ void main() {
     expect(result.confidence, 0);
     expect(result.symptoms, isEmpty);
   });
+
+  test('a saved scan reopens from history with its details', () {
+    final original = DetectionResult.fromJson({
+      'prediction': {
+        'disease': 'Early blight',
+        'plant': 'Tomato',
+        'confidence': 0.91,
+        'is_healthy': false,
+        'risk_level': 'high',
+      },
+      'alternatives': [
+        {'disease': 'Septoria leaf spot', 'plant': 'Tomato', 'confidence': 0.06},
+      ],
+      'information': {
+        'description': 'A fungal disease.',
+        'symptoms': ['Ringed spots'],
+        'treatment': ['Remove spotted leaves'],
+        'prevention': ['Rotate crops'],
+      },
+    });
+    final back = DetectionResult.fromStorageJson(original.toStorageJson());
+    expect(back.disease, 'Early blight');
+    expect(back.confidencePercent, 91);
+    expect(back.riskLevel, 'high');
+    expect(back.symptoms, ['Ringed spots']);
+    expect(back.treatment, ['Remove spotted leaves']);
+    expect(back.prevention, ['Rotate crops']);
+    expect(back.meaningfulAlternatives.single.disease, 'Septoria leaf spot');
+  });
+
+  test('an old history entry without details still reopens', () {
+    final back = DetectionResult.fromStorageJson({'disease': 'Healthy', 'isHealthy': true});
+    expect(back.isHealthy, isTrue);
+    expect(back.symptoms, isEmpty);
+    expect(back.alternatives, isEmpty);
+  });
 }

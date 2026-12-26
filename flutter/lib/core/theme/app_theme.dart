@@ -1,160 +1,165 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
 import 'app_colors.dart';
-import 'app_radius.dart';
 import 'app_spacing.dart';
 import 'app_text_styles.dart';
 
-class AppTheme {
-  AppTheme._();
+abstract final class AppTheme {
+  static final ThemeData light = _build(AppColors.light, Brightness.light);
+  static final ThemeData dark = _build(AppColors.dark, Brightness.dark);
 
-  static ThemeData get lightTheme {
-    final textTheme = TextTheme(
-      displayLarge: AppTextStyles.displayLarge,
-      displayMedium: AppTextStyles.displayMedium,
-      headlineLarge: AppTextStyles.headlineLarge,
-      headlineMedium: AppTextStyles.headlineMedium,
-      headlineSmall: AppTextStyles.headlineSmall,
-      titleLarge: AppTextStyles.titleLarge,
-      titleMedium: AppTextStyles.titleMedium,
-      titleSmall: AppTextStyles.titleSmall,
-      bodyLarge: AppTextStyles.bodyLarge,
-      bodyMedium: AppTextStyles.bodyMedium,
-      bodySmall: AppTextStyles.bodySmall,
-      labelLarge: AppTextStyles.labelLarge,
-      labelMedium: AppTextStyles.labelMedium,
-      labelSmall: AppTextStyles.labelSmall,
+  static ThemeData _build(AppColors c, Brightness brightness) {
+    final scheme = ColorScheme(
+      brightness: brightness,
+      primary: c.green,
+      onPrimary: c.onGreen,
+      primaryContainer: c.mint,
+      onPrimaryContainer: c.okText,
+      secondary: c.green,
+      onSecondary: c.onGreen,
+      surface: c.tile,
+      onSurface: c.ink,
+      onSurfaceVariant: c.muted,
+      surfaceContainerHighest: c.track,
+      outline: c.field,
+      outlineVariant: c.line,
+      error: c.red,
+      onError: c.onGreen,
     );
+
+    const stadium = StadiumBorder();
+    const buttonSize = Size(64, 54);
+    final fieldRadius = BorderRadius.circular(AppSpacing.field);
+
+    OutlineInputBorder border(Color color) => OutlineInputBorder(
+          borderRadius: fieldRadius,
+          borderSide: BorderSide(color: color, width: 2),
+        );
+
+    final text = TextTheme(
+      headlineMedium: AppTextStyles.hi,
+      headlineSmall: AppTextStyles.headline,
+      titleLarge: AppTextStyles.bar,
+      titleMedium: AppTextStyles.title,
+      bodyLarge: AppTextStyles.body,
+      bodyMedium: AppTextStyles.body,
+      bodySmall: AppTextStyles.k,
+      labelLarge: AppTextStyles.label,
+    ).apply(bodyColor: c.ink, displayColor: c.ink);
 
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.light,
-      scaffoldBackgroundColor: AppColors.background,
-      textTheme: textTheme,
-      colorScheme: const ColorScheme.light(
-        primary: AppColors.primary,
-        onPrimary: AppColors.onPrimary,
-        primaryContainer: AppColors.softGreen,
-        onPrimaryContainer: AppColors.foreground,
-        secondary: AppColors.primaryDark,
-        onSecondary: AppColors.onPrimary,
-        surface: AppColors.surface,
-        onSurface: AppColors.foreground,
-        surfaceContainerHighest: AppColors.cardElevated,
-        error: AppColors.error,
-        onError: AppColors.onPrimary,
-        outline: AppColors.border,
-        outlineVariant: AppColors.divider,
-      ),
+      brightness: brightness,
+      colorScheme: scheme,
+      extensions: [c],
+      scaffoldBackgroundColor: c.bg,
+      canvasColor: c.bg,
+      fontFamily: 'Inter',
+      textTheme: text,
+      iconTheme: IconThemeData(color: c.ink),
       appBarTheme: AppBarTheme(
+        backgroundColor: c.bg,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: c.ink,
         elevation: 0,
         scrolledUnderElevation: 0,
-        backgroundColor: Colors.transparent,
-        foregroundColor: AppColors.foreground,
-        systemOverlayStyle: SystemUiOverlayStyle.dark,
-        titleTextStyle: AppTextStyles.headlineSmall,
-        centerTitle: true,
+        titleTextStyle: AppTextStyles.bar.copyWith(color: c.ink),
       ),
-      cardTheme: CardThemeData(
-        color: AppColors.card,
-        elevation: 0,
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: AppRadius.card,
-          side: const BorderSide(color: AppColors.border),
-        ),
-      ),
+      dividerTheme: DividerThemeData(color: c.line, thickness: 1, space: 1),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: AppColors.onPrimary,
-          disabledBackgroundColor: AppColors.cardElevated,
-          disabledForegroundColor: AppColors.mutedForeground,
+          backgroundColor: c.green,
+          foregroundColor: c.onGreen,
+          disabledBackgroundColor: c.track,
+          disabledForegroundColor: c.muted,
           elevation: 0,
-          // 52 keeps the primary CTA comfortably above the 44dp touch minimum.
-          minimumSize: const Size.fromHeight(52),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-          shape: RoundedRectangleBorder(borderRadius: AppRadius.button),
-          textStyle: AppTextStyles.buttonText,
+          minimumSize: buttonSize,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          shape: stadium,
+          textStyle: AppTextStyles.button,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.foreground,
-          backgroundColor: AppColors.surface,
-          side: const BorderSide(color: AppColors.border),
-          minimumSize: const Size.fromHeight(52),
-          shape: RoundedRectangleBorder(borderRadius: AppRadius.button),
-          textStyle: AppTextStyles.titleMedium,
+          backgroundColor: c.tile,
+          foregroundColor: c.ink,
+          minimumSize: buttonSize,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          side: BorderSide(color: c.field, width: 2),
+          shape: stadium,
+          textStyle: AppTextStyles.button,
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: AppColors.primaryDark,
-          minimumSize: const Size(44, 44),
-          textStyle: AppTextStyles.labelLarge.copyWith(color: AppColors.primaryDark),
+          foregroundColor: c.link,
+          minimumSize: const Size(48, 44),
+          textStyle: AppTextStyles.label.copyWith(fontSize: 14, fontWeight: FontWeight.w900),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: c.green,
+          foregroundColor: c.onGreen,
+          shape: stadium,
+          textStyle: AppTextStyles.label,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.surface,
-        hintStyle: AppTextStyles.bodyMedium.copyWith(color: AppColors.mutedForeground),
-        labelStyle: AppTextStyles.labelMedium,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: AppRadius.button,
-          borderSide: const BorderSide(color: AppColors.border),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: AppRadius.button,
-          borderSide: const BorderSide(color: AppColors.border),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: AppRadius.button,
-          borderSide: const BorderSide(color: AppColors.primary, width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: AppRadius.button,
-          borderSide: const BorderSide(color: AppColors.error),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: AppRadius.button,
-          borderSide: const BorderSide(color: AppColors.error, width: 2),
-        ),
+        fillColor: c.tile,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        labelStyle: AppTextStyles.body.copyWith(color: c.muted),
+        floatingLabelStyle: AppTextStyles.body.copyWith(color: c.link),
+        hintStyle: AppTextStyles.body.copyWith(color: c.muted),
+        helperStyle: AppTextStyles.small.copyWith(color: c.muted),
+        errorStyle: AppTextStyles.small.copyWith(color: c.red, fontWeight: FontWeight.w700),
+        prefixIconColor: c.muted,
+        suffixIconColor: c.muted,
+        border: border(c.field),
+        enabledBorder: border(c.field),
+        focusedBorder: border(c.green),
+        errorBorder: border(c.red),
+        focusedErrorBorder: border(c.red),
       ),
-      dividerTheme: const DividerThemeData(color: AppColors.divider, thickness: 1),
-      chipTheme: ChipThemeData(
-        backgroundColor: AppColors.surface,
-        selectedColor: AppColors.softGreen,
-        labelStyle: AppTextStyles.chipText,
-        side: const BorderSide(color: AppColors.border),
-        shape: RoundedRectangleBorder(borderRadius: AppRadius.chip),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.all(Colors.white),
+        trackColor: WidgetStateProperty.resolveWith(
+            (s) => s.contains(WidgetState.selected) ? c.green : c.field),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
       ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: c.green, linearTrackColor: c.track),
       snackBarTheme: SnackBarThemeData(
+        backgroundColor: c.ink,
+        contentTextStyle: AppTextStyles.label.copyWith(color: c.bg, fontSize: 14),
         behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.foreground,
-        contentTextStyle: AppTextStyles.bodyMedium.copyWith(color: AppColors.onPrimary),
-        shape: RoundedRectangleBorder(borderRadius: AppRadius.button),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: AppColors.primary,
-        linearTrackColor: AppColors.cardElevated,
-        circularTrackColor: AppColors.cardElevated,
+      dialogTheme: DialogThemeData(
+        backgroundColor: c.tile,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.tile)),
+        titleTextStyle: AppTextStyles.figure.copyWith(color: c.ink),
+        contentTextStyle: AppTextStyles.body.copyWith(color: c.muted),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: AppColors.background,
+        backgroundColor: c.bg,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
-        ),
+        showDragHandle: true,
+        dragHandleColor: c.field,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: c.tile,
+        surfaceTintColor: Colors.transparent,
+        headerBackgroundColor: c.green,
+        headerForegroundColor: c.onGreen,
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(color: c.ink, borderRadius: BorderRadius.circular(10)),
+        textStyle: AppTextStyles.small.copyWith(color: c.bg),
       ),
     );
   }
-
-  /// The app ships a single light botanical theme. Kept as an alias so
-  /// `MaterialApp(darkTheme:)` never falls back to stock Material dark.
-  static ThemeData get darkTheme => lightTheme;
 }

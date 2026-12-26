@@ -42,8 +42,17 @@ class ScanStorage {
     await prefs.setStringList(_cacheKey, raw);
   }
 
-  static Future<void> saveResult(DetectionResult result) =>
-      save(result.toStorageJson());
+  /// [batchId] files the scan under one of the user's plants.
+  static Future<void> saveResult(DetectionResult result, {String? batchId}) =>
+      save({...result.toStorageJson(), 'batchId': batchId});
+
+  /// Newest scan filed under [batchId], or null.
+  static Future<Map<String, dynamic>?> latestFor(String batchId) async {
+    for (final s in await getAll()) {
+      if (s['batchId'] == batchId) return s;
+    }
+    return null;
+  }
 
   static Future<void> clearAll() async {
     final prefs = await SharedPreferences.getInstance();
@@ -60,6 +69,12 @@ class ScanStorage {
         'isIdentifiable': scan['isIdentifiable'] as bool? ?? true,
         'riskLevel': scan['riskLevel']?.toString() ?? 'medium',
         'imagePath': scan['imagePath'],
+        'description': scan['description']?.toString() ?? '',
+        'symptoms': scan['symptoms'] ?? const [],
+        'treatment': scan['treatment'] ?? const [],
+        'prevention': scan['prevention'] ?? const [],
+        'alternatives': scan['alternatives'] ?? const [],
+        'batchId': scan['batchId'],
         'timestamp': scan['timestamp']?.toString() ??
             DateTime.now().toIso8601String(),
       };

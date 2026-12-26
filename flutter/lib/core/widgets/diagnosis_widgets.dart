@@ -1,66 +1,12 @@
 import 'package:flutter/material.dart';
+
 import '../theme/app_colors.dart';
-import '../theme/app_radius.dart';
-import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
-
-/// How certain the *model* is — never how serious the finding is.
-///
-/// The bar is always the same neutral green. Colouring it by value implied that
-/// a confident result was a bad result, which made a 95%-confident *healthy*
-/// scan render in alarm red.
-class ConfidenceIndicator extends StatelessWidget {
-  const ConfidenceIndicator({
-    super.key,
-    required this.percent,
-    this.label = 'AI confidence',
-    this.color = AppColors.primary,
-  });
-
-  /// Whole percent, 0-100.
-  final int percent;
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final value = (percent / 100).clamp(0.0, 1.0);
-
-    return Semantics(
-      label: '$label $percent percent',
-      excludeSemantics: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: Text(label, style: AppTextStyles.labelSmall)),
-              Text(
-                '$percent%',
-                style: AppTextStyles.titleMedium.copyWith(color: color),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            child: LinearProgressIndicator(
-              value: value,
-              minHeight: 8,
-              backgroundColor: AppColors.cardElevated,
-              valueColor: AlwaysStoppedAnimation(color),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
+import 'bloom.dart';
 
 enum HealthStatus { healthy, diseased, unidentified }
 
-/// Pill stating the outcome in words. Colour reinforces it but never carries
-/// the meaning alone.
+/// Outcome as words on a tinted pill; colour only reinforces it.
 class HealthStatusBadge extends StatelessWidget {
   const HealthStatusBadge({super.key, required this.status});
 
@@ -68,32 +14,46 @@ class HealthStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (label, color, icon) = switch (status) {
-      HealthStatus.healthy => ('Healthy', AppColors.success, Icons.check_circle_rounded),
-      HealthStatus.diseased => ('Diseased', AppColors.error, Icons.warning_amber_rounded),
-      HealthStatus.unidentified => ('Unidentified', AppColors.muted, Icons.help_outline_rounded),
+    final c = context.c;
+    final (label, bg, fg) = switch (status) {
+      HealthStatus.healthy => ('Looks healthy', c.mint, c.okText),
+      HealthStatus.diseased => ('Needs care', c.peach, c.badText),
+      HealthStatus.unidentified => ('Unidentified', c.unkBg, c.unkText),
     };
+    return Pill(label, bg: bg, fg: fg);
+  }
+}
 
-    // Tag treatment: flat pastel wash, no border, small caps with wide
-    // tracking. The icon keeps the meaning off colour alone.
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+/// How sure the model is. Always green, never coloured by the finding: a
+/// confident *healthy* result is not alarming.
+class ConfidenceIndicator extends StatelessWidget {
+  const ConfidenceIndicator({super.key, required this.percent, this.label = 'AI confidence'});
+
+  /// Whole percent, 0-100.
+  final int percent;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Semantics(
+      label: '$label $percent percent',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 5),
-          Text(
-            label.toUpperCase(),
-            style: AppTextStyles.labelSmall.withWeight(FontWeight.w600).copyWith(
-                  color: color,
-                  fontSize: 10,
-                  letterSpacing: 0.6,
-                ),
+          Text(label, style: AppTextStyles.k.copyWith(color: c.muted)),
+          Text('$percent%', style: AppTextStyles.number),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: (percent / 100).clamp(0.0, 1.0),
+              minHeight: 8,
+              backgroundColor: dark ? c.track : Colors.white,
+              color: c.green,
+            ),
           ),
         ],
       ),
@@ -101,67 +61,43 @@ class HealthStatusBadge extends StatelessWidget {
   }
 }
 
-/// Agronomic severity of the disease, independent of model confidence.
+/// Agronomic severity, independent of model confidence.
 class RiskLevelBar extends StatelessWidget {
   const RiskLevelBar({super.key, required this.level});
 
-  /// 'low' | 'medium' | 'high'
+  /// 'low' | 'medium' | 'high'; anything else reads as medium.
   final String level;
 
   @override
   Widget build(BuildContext context) {
-    final normalized = level.toLowerCase();
-    final (position, color, caption) = switch (normalized) {
-      'low' => (
-          0,
-          AppColors.riskLow,
-          'Manageable with routine care and monitoring.',
-        ),
-      'high' => (
-          2,
-          AppColors.riskHigh,
-          'Act quickly — this can spread fast or destroy the crop.',
-        ),
-      _ => (
-          1,
-          AppColors.riskMedium,
-          'Treat soon to stop it spreading through the planting.',
-        ),
+    final c = context.c;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final (steps, color, label) = switch (level.toLowerCase()) {
+      'low' => (1, c.green, 'Low risk'),
+      'high' => (3, c.riskHigh, 'High risk'),
+      _ => (2, c.riskMedium, 'Medium risk'),
     };
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: List.generate(3, (i) {
-            final active = i <= position;
-            return Expanded(
-              child: Container(
-                height: 8,
-                margin: EdgeInsets.only(right: i < 2 ? 6 : 0),
-                decoration: BoxDecoration(
-                  color: active ? color : AppColors.cardElevated,
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                ),
-              ),
-            );
-          }),
-        ),
-        const SizedBox(height: AppSpacing.xs),
+        Text('Risk', style: AppTextStyles.k.copyWith(color: c.muted)),
+        Text(label, style: AppTextStyles.figure),
+        const SizedBox(height: 8),
         Row(
           children: [
-            Text(
-              switch (normalized) {
-                'low' => 'Low risk',
-                'high' => 'High risk',
-                _ => 'Medium risk',
-              },
-              style: AppTextStyles.titleMedium.copyWith(color: color),
-            ),
+            for (var i = 0; i < 3; i++)
+              Expanded(
+                child: Container(
+                  height: 8,
+                  margin: EdgeInsets.only(left: i == 0 ? 0 : 5),
+                  decoration: BoxDecoration(
+                    color: i < steps ? color : (dark ? c.track : Colors.white),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
           ],
         ),
-        const SizedBox(height: 4),
-        Text(caption, style: AppTextStyles.bodySmall),
       ],
     );
   }

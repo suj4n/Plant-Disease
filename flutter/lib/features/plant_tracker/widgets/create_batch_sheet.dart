@@ -3,20 +3,20 @@ import 'package:intl/intl.dart';
 
 import '../../../core/constants/app_stats.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../core/widgets/crop_thumb.dart';
+import '../../../core/widgets/bloom.dart';
 
-/// Bottom sheet to create or edit a plant batch.
+/// Bottom sheet to add or edit a planting. Returns
+/// `{'name': String, 'plantType': String, 'plantedDate': DateTime}` or null.
 class CreateBatchSheet extends StatefulWidget {
   const CreateBatchSheet({
     super.key,
     this.initialName,
     this.initialPlantType,
     this.initialPlantedDate,
-    this.title = 'New plant batch',
-    this.submitLabel = 'Save batch',
+    this.title = 'Add a plant',
+    this.submitLabel = 'Save plant',
   });
 
   final String? initialName;
@@ -30,16 +30,13 @@ class CreateBatchSheet extends StatefulWidget {
     String? initialName,
     String? initialPlantType,
     DateTime? initialPlantedDate,
-    String title = 'New plant batch',
-    String submitLabel = 'Save batch',
+    String title = 'Add a plant',
+    String submitLabel = 'Save plant',
   }) {
     return showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.cardElevated,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      useSafeArea: true,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: CreateBatchSheet(
@@ -59,21 +56,14 @@ class CreateBatchSheet extends StatefulWidget {
 
 class _CreateBatchSheetState extends State<CreateBatchSheet> {
   final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nameController;
-  late String _plantType;
-  late DateTime _plantedDate;
-
-  @override
-  void initState() {
-    super.initState();
-    _nameController = TextEditingController(text: widget.initialName ?? '');
-    _plantType = widget.initialPlantType ?? AppStats.supportedCrops.first;
-    _plantedDate = widget.initialPlantedDate ?? DateTime.now();
-  }
+  late final TextEditingController _name =
+      TextEditingController(text: widget.initialName ?? '');
+  late String _plantType = widget.initialPlantType ?? AppStats.supportedCrops.first;
+  late DateTime _plantedDate = widget.initialPlantedDate ?? DateTime.now();
 
   @override
   void dispose() {
-    _nameController.dispose();
+    _name.dispose();
     super.dispose();
   }
 
@@ -83,19 +73,6 @@ class _CreateBatchSheetState extends State<CreateBatchSheet> {
       initialDate: _plantedDate,
       firstDate: DateTime(2000),
       lastDate: DateTime.now(),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.dark(
-              primary: AppColors.primary,
-              onPrimary: AppColors.onPrimary,
-              surface: AppColors.cardElevated,
-              onSurface: AppColors.foreground,
-            ),
-          ),
-          child: child!,
-        );
-      },
     );
     if (picked != null) setState(() => _plantedDate = picked);
   }
@@ -103,7 +80,7 @@ class _CreateBatchSheetState extends State<CreateBatchSheet> {
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
     Navigator.pop(context, {
-      'name': _nameController.text.trim(),
+      'name': _name.text.trim(),
       'plantType': _plantType,
       'plantedDate': _plantedDate,
     });
@@ -111,44 +88,29 @@ class _CreateBatchSheetState extends State<CreateBatchSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.sm,
-        AppSpacing.md,
-        AppSpacing.lg,
-      ),
+          AppSpacing.page, 0, AppSpacing.page, AppSpacing.lg),
       child: Form(
         key: _formKey,
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.border,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Text(widget.title, style: AppTextStyles.headlineSmall),
+            Text(widget.title, style: AppTextStyles.name.copyWith(fontSize: 22)),
             const SizedBox(height: AppSpacing.md),
             TextFormField(
-              controller: _nameController,
+              controller: _name,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.done,
               decoration: const InputDecoration(
-                labelText: 'Batch name',
+                labelText: 'Name',
                 hintText: 'e.g. North field tomatoes',
               ),
-              textCapitalization: TextCapitalization.sentences,
               validator: (v) =>
-                  v == null || v.trim().isEmpty ? 'Enter a batch name' : null,
+                  v == null || v.trim().isEmpty ? 'Give this planting a name' : null,
             ),
-            const SizedBox(height: AppSpacing.sm),
-            Text('Plant type', style: AppTextStyles.labelMedium),
+            const SizedBox(height: AppSpacing.lg),
+            Text('Crop', style: AppTextStyles.k.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(height: AppSpacing.xs),
             Row(
               children: [
@@ -156,10 +118,7 @@ class _CreateBatchSheetState extends State<CreateBatchSheet> {
                   Expanded(
                     child: Padding(
                       padding: EdgeInsets.only(
-                        right: crop == AppStats.supportedCrops.last
-                            ? 0
-                            : AppSpacing.xs,
-                      ),
+                          right: crop == AppStats.supportedCrops.last ? 0 : AppSpacing.xs),
                       child: _CropOption(
                         name: crop,
                         selected: _plantType == crop,
@@ -169,30 +128,26 @@ class _CreateBatchSheetState extends State<CreateBatchSheet> {
                   ),
               ],
             ),
-            const SizedBox(height: AppSpacing.sm),
+            const SizedBox(height: AppSpacing.lg),
             InkWell(
               onTap: _pickDate,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppSpacing.field),
               child: InputDecorator(
                 decoration: const InputDecoration(
-                  labelText: 'Planted date',
-                  suffixIcon: Icon(Icons.calendar_month_outlined),
+                  labelText: 'Planted on',
+                  suffixIcon: Icon(Icons.calendar_today_outlined, size: 20),
                 ),
-                child: Text(
-                  DateFormat.yMMMd().format(_plantedDate),
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.foreground,
-                  ),
-                ),
+                child: Text(DateFormat.yMMMd().format(_plantedDate),
+                    style: AppTextStyles.body),
               ),
             ),
-            const SizedBox(height: AppSpacing.lg),
-            ElevatedButton(
-              onPressed: _submit,
-              child: Text(widget.submitLabel),
-            ),
             const SizedBox(height: AppSpacing.xs),
-            TextButton(
+            Text("We'll remind you to scan it every 2 weeks.",
+                style: AppTextStyles.small.copyWith(color: context.c.muted)),
+            const SizedBox(height: AppSpacing.lg),
+            ElevatedButton(onPressed: _submit, child: Text(widget.submitLabel)),
+            const SizedBox(height: AppSpacing.xs),
+            OutlinedButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Cancel'),
             ),
@@ -203,14 +158,8 @@ class _CreateBatchSheetState extends State<CreateBatchSheet> {
   }
 }
 
-/// Picking a crop from a photograph is faster than reading four chips, and it
-/// is the only place colour enters this sheet.
 class _CropOption extends StatelessWidget {
-  const _CropOption({
-    required this.name,
-    required this.selected,
-    required this.onTap,
-  });
+  const _CropOption({required this.name, required this.selected, required this.onTap});
 
   final String name;
   final bool selected;
@@ -218,6 +167,7 @@ class _CropOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return Semantics(
       button: true,
       selected: selected,
@@ -225,30 +175,22 @@ class _CropOption extends StatelessWidget {
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+        borderRadius: BorderRadius.circular(AppSpacing.radius),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
           decoration: BoxDecoration(
-            color: selected ? AppColors.softGreen : Colors.transparent,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(
-              color: selected ? AppColors.primary : AppColors.border,
-              width: selected ? 2 : 1,
-            ),
+            color: selected ? c.mint : c.tile,
+            borderRadius: BorderRadius.circular(AppSpacing.radius),
+            border: Border.all(color: selected ? c.green : c.line, width: 2),
           ),
           child: Column(
             children: [
-              CropThumb(plantType: name, size: 44),
+              CropAvatar(plantType: name, size: 46),
               const SizedBox(height: 6),
               FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text(
-                  name,
-                  maxLines: 1,
-                  style: AppTextStyles.labelSmall.copyWith(
-                    color: selected ? AppColors.primaryDark : AppColors.muted,
-                  ),
-                ),
+                child: Text(name, style: AppTextStyles.small.copyWith(fontWeight: FontWeight.w800)),
               ),
             ],
           ),

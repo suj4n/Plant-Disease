@@ -1,7 +1,7 @@
 name: plantdoc
 description: AI-powered plant disease detection app for Nepali farmers
 publish_to: 'none'
-version: 3.1.0+2
+version: 3.2.0+3
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -56,11 +56,8 @@ flutter:
   # Bundled rather than fetched at runtime: google_fonts downloads from
   # fonts.gstatic.com on first use, so a device that is offline on first launch
   # threw an unhandled exception and fell back to the system typeface.
-  # These are the variable files, so weights come from fontVariations.
+  # A variable file, so weights come from fontVariations.
   fonts:
-    - family: Outfit
-      fonts:
-        - asset: assets/fonts/Outfit.ttf
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter.ttf

@@ -59,7 +59,7 @@ Future<void> _pump(
 
   await tester.pumpWidget(
     MaterialApp(
-      theme: AppTheme.lightTheme,
+      theme: AppTheme.light,
       home: MediaQuery(
         data: MediaQueryData(
           size: size,

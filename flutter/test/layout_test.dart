@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plantdoc/core/theme/app_theme.dart';
-import 'package:plantdoc/core/constants/app_assets.dart';
 import 'package:plantdoc/core/widgets/bottom_nav.dart';
-import 'package:plantdoc/core/widgets/photo_band.dart';
 import 'package:plantdoc/core/widgets/diagnosis_widgets.dart';
 import 'package:plantdoc/core/widgets/scan_activity_tile.dart';
 import 'package:plantdoc/core/widgets/state_views.dart';
@@ -20,6 +18,7 @@ Future<void> _pumpAt(
   Size size = const Size(375, 640),
   double textScale = 1.0,
   double bottomInset = 0,
+  ThemeData? theme,
 }) async {
   tester.view.devicePixelRatio = 1.0;
   tester.view.physicalSize = size;
@@ -27,7 +26,7 @@ Future<void> _pumpAt(
 
   await tester.pumpWidget(
     MaterialApp(
-      theme: AppTheme.lightTheme,
+      theme: theme ?? AppTheme.light,
       home: MediaQuery(
         data: MediaQueryData(
           size: size,
@@ -76,14 +75,29 @@ void main() {
         ),
       );
 
-      for (final label in ['Home', 'History', 'Plants', 'Profile']) {
-        expect(find.text(label), findsOneWidget, reason: label);
+      // Only the active item shows its word; every item has a spoken label.
+      for (final label in ['Home', 'Scan', 'Plants', 'Profile']) {
+        expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
       }
 
-      await tester.tap(find.text('History'));
-      await tester.tap(find.bySemanticsLabel('Scan a plant').first);
-      expect(tapped, contains(1));
+      await tester.tap(find.bySemanticsLabel('Plants'));
+      await tester.tap(find.bySemanticsLabel('Scan'));
+      await tester.tap(find.bySemanticsLabel('Profile'));
+      expect(tapped, containsAll([1, 3]));
       expect(scanTapped, isTrue);
+    });
+
+    testWidgets('History lights up Plants, its parent item', (tester) async {
+      await _pumpAt(
+        tester,
+        PlantDocBottomNav(currentIndex: 2, onTap: (_) {}, onScanTap: () {}),
+      );
+      expect(find.text('Plants'), findsOneWidget);
+    });
+
+    testWidgets('renders in the dark theme', (tester) async {
+      await _pumpAt(tester, nav(), theme: AppTheme.dark);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -125,11 +139,10 @@ void main() {
 
   group('HealthStatusBadge', () {
     testWidgets('states the status in text as well as colour', (tester) async {
-      // Case-insensitive: the badge renders small caps, but what is being
-      // asserted is that the status is spelled out at all, not how.
+      // What is asserted is that the status is spelled out, not just coloured.
       for (final (status, label) in [
-        (HealthStatus.healthy, 'healthy'),
-        (HealthStatus.diseased, 'diseased'),
+        (HealthStatus.healthy, 'looks healthy'),
+        (HealthStatus.diseased, 'needs care'),
         (HealthStatus.unidentified, 'unidentified'),
       ]) {
         await _pumpAt(tester, HealthStatusBadge(status: status));
@@ -177,41 +190,6 @@ void main() {
     });
   });
 
-  group('PhotoBand', () {
-    Widget band() => PhotoBand(
-          image: AppAssets.fieldFoliage,
-          height: 116,
-          child: const Text('Good evening'),
-        );
-
-    testWidgets('fixed-height band does not overflow on a 320px phone',
-        (tester) async {
-      await _pumpAt(tester, band(), size: const Size(320, 640));
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('survives 2x system text', (tester) async {
-      await _pumpAt(tester, band(), textScale: 2.0);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('the photograph is decorative and stays out of semantics',
-        (tester) async {
-      await _pumpAt(tester, band());
-      // The overlaid text carries the meaning; the image must not be announced.
-      expect(find.text('Good evening'), findsOneWidget);
-      final images = tester.widgetList<Image>(find.byType(Image));
-      expect(images, isNotEmpty);
-      expect(
-        find.ancestor(
-          of: find.byType(Image).first,
-          matching: find.byType(ExcludeSemantics),
-        ),
-        findsOneWidget,
-      );
-    });
-  });
-
   group('state views', () {
     testWidgets('EmptyState renders its call to action', (tester) async {
       var tapped = false;
@@ -251,7 +229,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          theme: AppTheme.lightTheme,
+          theme: AppTheme.light,
           home: const MediaQuery(
             data: MediaQueryData(disableAnimations: true),
             child: Scaffold(body: LoadingState(rows: 3)),

@@ -6,7 +6,7 @@ import '../core/services/local_accounts.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 import '../core/theme/app_text_styles.dart';
-import '../core/widgets/app_card.dart';
+import '../core/widgets/bloom.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -17,244 +17,147 @@ class RegisterScreen extends StatefulWidget {
 
 class _RegisterScreenState extends State<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
-
-  final _nameController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _confirmPasswordController = TextEditingController();
-
-  bool _obscurePassword = true;
-  bool _obscureConfirmPassword = true;
-  bool _isLoading = false;
+  final _name = TextEditingController();
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  bool _obscure = true;
+  bool _obscureConfirm = true;
+  bool _busy = false;
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _passwordController.dispose();
-    _confirmPasswordController.dispose();
+    _name.dispose();
+    _password.dispose();
+    _confirm.dispose();
     super.dispose();
   }
 
   Future<void> _register() async {
     if (!_formKey.currentState!.validate()) return;
-
-    setState(() => _isLoading = true);
-
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final success = await authProvider.register(
-      fullName: _nameController.text,
-      password: _passwordController.text,
-    );
-
+    setState(() => _busy = true);
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.register(fullName: _name.text, password: _password.text);
     if (!mounted) return;
-    setState(() => _isLoading = false);
+    setState(() => _busy = false);
 
-    if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Registration successful'),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      Navigator.pushNamedAndRemoveUntil(context, '/home', (route) => false);
+    if (ok) {
+      showToast(context, 'Account created');
+      Navigator.pushNamedAndRemoveUntil(context, '/home', (_) => false);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(authProvider.errorMessage ?? 'Registration failed'),
-          backgroundColor: AppColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showToast(context, auth.errorMessage ?? 'Could not create the account');
     }
   }
 
+  Widget _eye(bool obscure, VoidCallback toggle) => IconButton(
+        tooltip: obscure ? 'Show password' : 'Hide password',
+        onPressed: toggle,
+        icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+      );
+
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: AppSpacing.screen,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight:
-                  MediaQuery.of(context).size.height -
-                  MediaQuery.of(context).padding.top,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 32),
-
-                Center(
-                  child: Container(
-                    height: 88,
-                    width: 88,
-                    decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.person_add_rounded,
-                      size: 40,
-                      color: AppColors.onPrimary,
-                    ),
+          padding: const EdgeInsets.fromLTRB(
+              AppSpacing.page, 12, AppSpacing.page, AppSpacing.xl),
+          child: Form(
+            key: _formKey,
+            child: AutofillGroup(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Align(alignment: Alignment.centerLeft, child: TopBar()),
+                  const SizedBox(height: 14),
+                  Semantics(
+                    header: true,
+                    child: Text('Create your account', style: AppTextStyles.hi),
                   ),
-                ),
-
-                const SizedBox(height: AppSpacing.lg),
-
-                Center(
-                  child: Text(
-                    'Create your account',
-                    style: AppTextStyles.headlineLarge,
+                  const SizedBox(height: 4),
+                  Text(
+                    'Your account and scans stay on this phone. No email needed.',
+                    style: AppTextStyles.k.copyWith(color: c.muted, fontSize: 14),
                   ),
-                ),
-
-                const SizedBox(height: AppSpacing.xs),
-
-                Center(
-                  child: Text(
-                    'Your account and scans stay on this phone.',
-                    style: AppTextStyles.bodyMedium,
-                    textAlign: TextAlign.center,
+                  const SizedBox(height: AppSpacing.lg),
+                  TextFormField(
+                    controller: _name,
+                    textInputAction: TextInputAction.next,
+                    textCapitalization: TextCapitalization.words,
+                    autofillHints: const [AutofillHints.name],
+                    decoration: const InputDecoration(
+                      labelText: 'Full name',
+                      helperText: 'You will log in with this name',
+                    ),
+                    validator: (value) {
+                      final name = value?.trim() ?? '';
+                      if (name.length < LocalAccounts.minNameLength) {
+                        return 'Enter your full name';
+                      }
+                      if (name.length > LocalAccounts.maxNameLength) {
+                        return 'Keep it under ${LocalAccounts.maxNameLength} characters';
+                      }
+                      return null;
+                    },
                   ),
-                ),
-
-                const SizedBox(height: 36),
-
-                AppCard(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      children: [
-                        TextFormField(
-                          controller: _nameController,
-                          textInputAction: TextInputAction.next,
-                          textCapitalization: TextCapitalization.words,
-                          autofillHints: const [AutofillHints.name],
-                          decoration: const InputDecoration(
-                            labelText: 'Full name',
-                            helperText: 'You will log in with this name',
-                            prefixIcon: Icon(Icons.person_outline),
-                          ),
-                          validator: (value) {
-                            final name = value?.trim() ?? '';
-                            if (name.length < LocalAccounts.minNameLength) {
-                              return 'Enter your full name';
-                            }
-                            if (name.length > LocalAccounts.maxNameLength) {
-                              return 'Keep it under ${LocalAccounts.maxNameLength} characters';
-                            }
-                            return null;
-                          },
-                        ),
-
-                        const SizedBox(height: AppSpacing.md),
-
-                        TextFormField(
-                          controller: _passwordController,
-                          obscureText: _obscurePassword,
-                          autofillHints: const [AutofillHints.newPassword],
-                          textInputAction: TextInputAction.next,
-                          decoration: InputDecoration(
-                            labelText: 'Password',
-                            prefixIcon:
-                                const Icon(Icons.lock_outline_rounded),
-                            suffixIcon: IconButton(
-                              onPressed: () {
-                                setState(() {
-                                  _obscurePassword = !_obscurePassword;
-                                });
-                              },
-                              icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                              ),
-                            ),
-                          ),
-                          validator: (value) {
-                            if (value == null ||
-                                value.length < LocalAccounts.minPasswordLength) {
-                              return 'Minimum ${LocalAccounts.minPasswordLength} characters';
-                            }
-                            return null;
-                          },
-                        ),
-
-                        const SizedBox(height: AppSpacing.md),
-
-                        TextFormField(
-                          controller: _confirmPasswordController,
-                          obscureText: _obscureConfirmPassword,
-                          decoration: InputDecoration(
-                            labelText: 'Confirm Password',
-                            prefixIcon:
-                                const Icon(Icons.lock_outline_rounded),
-                            suffixIcon: IconButton(
-                              onPressed: () {
-                                setState(() {
-                                  _obscureConfirmPassword =
-                                      !_obscureConfirmPassword;
-                                });
-                              },
-                              icon: Icon(
-                                _obscureConfirmPassword
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                              ),
-                            ),
-                          ),
-                          validator: (value) {
-                            if (value != _passwordController.text) {
-                              return 'Passwords do not match';
-                            }
-                            return null;
-                          },
-                        ),
-
-                        const SizedBox(height: AppSpacing.lg),
-
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton(
-                            onPressed: _isLoading ? null : _register,
-                            child: _isLoading
-                                ? const SizedBox(
-                                    height: 22,
-                                    width: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Text('Create Account'),
-                          ),
-                        ),
-                      ],
+                  const SizedBox(height: AppSpacing.md),
+                  TextFormField(
+                    controller: _password,
+                    obscureText: _obscure,
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.newPassword],
+                    decoration: InputDecoration(
+                      labelText: 'Password',
+                      helperText: 'At least ${LocalAccounts.minPasswordLength} characters',
+                      suffixIcon: _eye(_obscure, () => setState(() => _obscure = !_obscure)),
                     ),
+                    validator: (v) => (v == null || v.length < LocalAccounts.minPasswordLength)
+                        ? 'Use at least ${LocalAccounts.minPasswordLength} characters'
+                        : null,
                   ),
-                ),
-
-                const SizedBox(height: AppSpacing.lg),
-
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      'Already have an account?',
-                      style: AppTextStyles.bodyMedium,
+                  const SizedBox(height: AppSpacing.md),
+                  TextFormField(
+                    controller: _confirm,
+                    obscureText: _obscureConfirm,
+                    textInputAction: TextInputAction.done,
+                    onFieldSubmitted: (_) => _register(),
+                    decoration: InputDecoration(
+                      labelText: 'Confirm password',
+                      suffixIcon: _eye(_obscureConfirm,
+                          () => setState(() => _obscureConfirm = !_obscureConfirm)),
                     ),
-                    TextButton(
-                      // Also reached from inside the app (guest limit), so
-                      // go to the login screen rather than just popping.
-                      onPressed: () => Navigator.pushNamedAndRemoveUntil(
-                          context, '/welcome', (_) => false),
-                      child: const Text('Log in'),
-                    ),
-                  ],
-                ),
-              ],
+                    validator: (v) =>
+                        v != _password.text ? 'Passwords do not match' : null,
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  ElevatedButton(
+                    onPressed: _busy ? null : _register,
+                    child: _busy
+                        ? SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: c.muted),
+                          )
+                        : const Text('Create account'),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text('Already have an account?',
+                          style: AppTextStyles.k.copyWith(color: c.muted, fontSize: 14)),
+                      TextButton(
+                        // Also reached from inside the app (guest limit), so go
+                        // to the login screen rather than just popping.
+                        onPressed: () => Navigator.pushNamedAndRemoveUntil(
+                            context, '/welcome', (_) => false),
+                        child: const Text('Log in'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),

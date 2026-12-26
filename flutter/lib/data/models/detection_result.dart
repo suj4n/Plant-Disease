@@ -182,8 +182,34 @@ class DetectionResult {
         'treatment': treatment,
         'prevention': prevention,
         'imagePath': imagePath,
+        'alternatives': [
+          for (final a in alternatives)
+            {'disease': a.disease, 'plant': a.plant, 'confidence': a.confidence},
+        ],
         'timestamp': (timestamp ?? DateTime.now()).toIso8601String(),
       };
+
+  /// Rebuilds a saved scan so History can reopen it. Older entries saved
+  /// before details were stored come back with empty lists.
+  factory DetectionResult.fromStorageJson(Map<String, dynamic> s) => DetectionResult(
+        disease: s['disease']?.toString() ?? 'Unknown',
+        plant: s['plant']?.toString() ?? '',
+        confidence: parseConfidenceFraction(s['confidence']),
+        isHealthy: s['isHealthy'] == true,
+        isIdentifiable: s['isIdentifiable'] as bool? ?? true,
+        riskLevel: s['riskLevel']?.toString() ?? 'medium',
+        description: s['description']?.toString() ?? '',
+        symptoms: _stringList(s['symptoms']),
+        treatment: _stringList(s['treatment']),
+        prevention: _stringList(s['prevention']),
+        alternatives: [
+          if (s['alternatives'] is List)
+            for (final a in s['alternatives'] as List)
+              if (AlternativeMatch.tryParse(a) case final m?) m,
+        ],
+        imagePath: s['imagePath'] as String?,
+        timestamp: DateTime.tryParse(s['timestamp']?.toString() ?? '')?.toLocal(),
+      );
 
   static List<String> _stringList(Object? raw) {
     if (raw is! List) return const [];

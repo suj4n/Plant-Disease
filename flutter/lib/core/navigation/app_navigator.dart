@@ -3,37 +3,27 @@ import 'main_shell.dart';
 
 /// Navigation helpers.
 ///
-/// Tab switching happens inside [MainShell] (an IndexedStack), not by pushing
-/// routes, so tab state survives and the back button stays predictable.
+/// Page switching happens inside [MainShell] (an IndexedStack), not by pushing
+/// routes, so page state survives and the back button stays predictable.
 class AppNavigator {
   AppNavigator._();
 
   static const int homeTab = 0;
-  static const int historyTab = 1;
-  static const int plantsTab = 2;
+  static const int plantsTab = 1;
+  static const int historyTab = 2;
   static const int profileTab = 3;
 
-  static void goToTab(BuildContext context, int index, {int? currentIndex}) {
-    final shell = MainShell.of(context);
-    if (shell != null) {
-      shell.setTab(index);
-      return;
-    }
-    // Called from a pushed screen (e.g. scan result): pop back to the shell
-    // and open the requested tab there.
+  /// Works from inside the shell and from a screen pushed on top of it (the
+  /// pushed screens are popped first).
+  static void goToTab(BuildContext context, int index) {
     Navigator.of(context).popUntil((route) => route.isFirst);
-    MainShell.of(context)?.setTab(index);
+    MainShell.current?.setTab(index);
   }
 
-  static Future<void> goToScan(BuildContext context) async {
-    await Navigator.pushNamed(context, '/scan');
-  }
-
-  static void goToPlantTracker(
-    BuildContext context, {
-    int? cropIndex,
-    String? plantType,
-  }) {
-    goToTab(context, plantsTab);
+  /// Opens the camera. With [batchId], the scan is filed under that plant.
+  /// Home and History reload when it returns.
+  static Future<void> goToScan(BuildContext context, {String? batchId}) async {
+    await Navigator.pushNamed(context, '/scan', arguments: batchId);
+    MainShell.current?.scansChanged.value++;
   }
 }

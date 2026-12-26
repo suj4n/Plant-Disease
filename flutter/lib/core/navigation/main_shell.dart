@@ -4,24 +4,20 @@ import '../../screens/history_screen.dart';
 import '../../screens/home_screen.dart';
 import '../../screens/plant_tracker_screen.dart';
 import '../../screens/profile_screen.dart';
-import '../theme/app_colors.dart';
 import '../widgets/bottom_nav.dart';
 import 'app_navigator.dart';
 
-/// Hosts the four primary tabs in an [IndexedStack].
-///
-/// Tabs used to be separate routes swapped with `pushReplacementNamed`, which
-/// rebuilt each screen from scratch on every switch (losing scroll position and
-/// re-fetching history) and left the back button with nothing sensible to do.
-/// One shell keeps all four alive and makes back mean "leave the app", which is
-/// what Android users expect from a bottom-nav root.
+/// Hosts the primary pages in an [IndexedStack] so each keeps its state.
+/// Plants and History are two pages behind one nav item, switched by the
+/// Plants | History control at the top of each.
 class MainShell extends StatefulWidget {
   const MainShell({super.key, this.initialIndex = 0});
 
   final int initialIndex;
 
-  static MainShellState? of(BuildContext context) =>
-      context.findAncestorStateOfType<MainShellState>();
+  /// The live shell. Screens pushed on top of it (result, plant detail) are
+  /// not its descendants, so they reach it through here.
+  static MainShellState? current;
 
   @override
   State<MainShell> createState() => MainShellState();
@@ -29,6 +25,9 @@ class MainShell extends StatefulWidget {
 
 class MainShellState extends State<MainShell> {
   late int _index = widget.initialIndex;
+
+  /// Bumped when a scan finishes, so Home and History reload.
+  final scansChanged = ValueNotifier<int>(0);
 
   int get index => _index;
 
@@ -38,23 +37,34 @@ class MainShellState extends State<MainShell> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    MainShell.current = this;
+  }
+
+  @override
+  void dispose() {
+    if (MainShell.current == this) MainShell.current = null;
+    scansChanged.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return PopScope(
-      // Back from any tab other than Home returns to Home first, rather than
-      // dropping the user out of the app from a deep tab.
+      // Back from any page other than Home returns to Home first.
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _index != 0) setTab(0);
       },
       child: Scaffold(
-        backgroundColor: AppColors.background,
         extendBody: true,
         body: IndexedStack(
           index: _index,
           children: const [
             HomeScreen(),
-            HistoryScreen(),
             PlantTrackerScreen(),
+            HistoryScreen(),
             ProfileScreen(),
           ],
         ),

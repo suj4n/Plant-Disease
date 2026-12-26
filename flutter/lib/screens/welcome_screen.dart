@@ -1,17 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../core/constants/app_stats.dart';
 import '../core/providers/auth_provider.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 import '../core/theme/app_text_styles.dart';
-import '../core/constants/app_assets.dart';
-import '../core/widgets/app_card.dart';
-import '../core/widgets/photo_band.dart';
-import '../core/widgets/crop_strip.dart';
+import '../core/utils/formatting.dart';
+import '../core/widgets/bloom.dart';
 
-/// Welcome and sign-in. Supabase auth is unchanged; only the surface moved.
+/// Log in. With fingerprint login turned on it opens on one big fingerprint
+/// button; the password form is one tap away. "Continue as guest" is pinned
+/// below the scroll area, so it is on screen on any phone at any text size.
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
 
@@ -20,237 +19,188 @@ class WelcomeScreen extends StatefulWidget {
 }
 
 class _WelcomeScreenState extends State<WelcomeScreen> {
-  final _nameController = TextEditingController();
-  final _passwordController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
-  bool _obscurePassword = true;
-  bool _isLoading = false;
+  final _name = TextEditingController();
+  final _password = TextEditingController();
+  bool _obscure = true;
+  bool _busy = false;
+  bool _passwordMode = false;
 
   @override
   void initState() {
     super.initState();
-    // With fingerprint login set up, the name is usually already known.
-    _nameController.text = context.read<AuthProvider>().biometricName ?? '';
+    _name.text = context.read<AuthProvider>().biometricName ?? '';
   }
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _passwordController.dispose();
+    _name.dispose();
+    _password.dispose();
     super.dispose();
   }
 
-  Future<void> _handleLogin() async {
+  Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _isLoading = true);
-
+    setState(() => _busy = true);
     final auth = context.read<AuthProvider>();
-    final success = await auth.login(
-      _nameController.text,
-      _passwordController.text,
-    );
-
+    final ok = await auth.login(_name.text, _password.text);
     if (!mounted) return;
-    setState(() => _isLoading = false);
-    _finish(success, auth.errorMessage);
+    setState(() => _busy = false);
+    _finish(ok, auth.errorMessage);
   }
 
-  Future<void> _handleBiometricLogin() async {
+  Future<void> _fingerprint() async {
     final auth = context.read<AuthProvider>();
-    final success = await auth.loginWithBiometrics();
+    final ok = await auth.loginWithBiometrics();
     if (!mounted) return;
-    _finish(success, auth.errorMessage);
+    _finish(ok, auth.errorMessage);
   }
 
-  void _finish(bool success, String? error) {
-    if (success) {
-      _enterApp();
-      return;
-    }
-    if (error == null) return; // e.g. fingerprint prompt cancelled
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(error)));
+  void _finish(bool ok, String? error) {
+    if (ok) return _enter();
+    if (error != null) showToast(context, error); // null: prompt cancelled
   }
 
-  void _enterApp() {
-    Navigator.pushNamedAndRemoveUntil(context, '/home', (_) => false);
-  }
+  void _enter() => Navigator.pushNamedAndRemoveUntil(context, '/home', (_) => false);
+
+  void _switchAccount() => setState(() {
+        _passwordMode = true;
+        _name.clear();
+        _password.clear();
+      });
 
   @override
   Widget build(BuildContext context) {
+    final bioName = context.watch<AuthProvider>().biometricName;
+    final fingerprintFirst = bioName != null && !_passwordMode;
+
     return Scaffold(
-      backgroundColor: AppColors.background,
-      // "Continue as guest" is pinned below the scroll view rather than sitting
-      // at the end of it. Previously the whole page was one scroll: it happened
-      // to fit a 360x800 phone, but any shorter screen or a larger system font
-      // pushed the guest entry off-screen, hiding the only way into the app for
-      // someone without an account.
       body: SafeArea(
         child: Column(
           children: [
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.md,
-                  AppSpacing.md,
-                  AppSpacing.md,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const _WelcomeHeader(),
-                    const SizedBox(height: AppSpacing.lg),
-                    _LoginCard(
-                      formKey: _formKey,
-                      nameController: _nameController,
-                      passwordController: _passwordController,
-                      obscurePassword: _obscurePassword,
-                      isLoading: _isLoading,
-                      onTogglePassword: () =>
-                          setState(() => _obscurePassword = !_obscurePassword),
-                      onLogin: _handleLogin,
-                      onBiometricLogin:
-                          context.watch<AuthProvider>().biometricName == null
-                              ? null
-                              : _handleBiometricLogin,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    const _CapabilityRow(),
-                  ],
-                ),
+                padding: const EdgeInsets.fromLTRB(AppSpacing.page, 12, AppSpacing.page, 12),
+                child: fingerprintFirst ? _fingerprintView(bioName) : _passwordView(bioName),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.sm,
-                AppSpacing.md,
-                AppSpacing.md,
+              padding: const EdgeInsets.fromLTRB(AppSpacing.page, 4, AppSpacing.page, 16),
+              child: OutlinedButton(
+                onPressed: _enter,
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Continue as guest'),
+                    SizedBox(width: 6),
+                    Icon(Icons.chevron_right_rounded, size: 20),
+                  ],
+                ),
               ),
-              child: _GuestEntry(onContinue: _enterApp),
             ),
           ],
         ),
       ),
     );
   }
-}
 
-/// Wordmark over a field photograph.
-///
-/// This *replaces* the plain text header rather than sitting above it, so the
-/// sign-in card does not move — the 200px hero that previously pushed the form
-/// below the fold is exactly what this is designed not to repeat.
-class _WelcomeHeader extends StatelessWidget {
-  const _WelcomeHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    return PhotoBand(
-      image: AppAssets.fieldTerraces,
-      height: 148,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'PlantDoc',
-            style: AppTextStyles.displayMedium
-                .copyWith(color: AppColors.onPrimary),
+  Widget _fingerprintView(String name) {
+    final c = context.c;
+    final first = firstNameFrom(name);
+    return Column(
+      children: [
+        const Align(alignment: Alignment.centerLeft, child: AppLogo()),
+        const SizedBox(height: 28),
+        InitialAvatar(name: name, size: 84),
+        const SizedBox(height: 12),
+        Semantics(
+          header: true,
+          child: Text('Welcome back, $first', textAlign: TextAlign.center, style: AppTextStyles.headline),
+        ),
+        const SizedBox(height: 6),
+        Text('Touch the sensor to open your plants.',
+            textAlign: TextAlign.center, style: AppTextStyles.k.copyWith(color: c.muted, fontSize: 15)),
+        const SizedBox(height: 30),
+        Semantics(
+          button: true,
+          label: 'Log in with fingerprint',
+          excludeSemantics: true,
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xFF172A1F)
+                  : const Color(0xFFEEF8F1),
+            ),
+            child: Material(
+              color: c.mint,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: _fingerprint,
+                child: SizedBox.square(
+                  dimension: 150,
+                  child: Icon(Icons.fingerprint_rounded, size: 72, color: c.link),
+                ),
+              ),
+            ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            'Spot plant disease early, from a single leaf photo.',
-            style: AppTextStyles.bodySmall
-                .copyWith(color: AppColors.onPrimary),
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 18),
+        TextButton(
+          onPressed: () => setState(() => _passwordMode = true),
+          child: const Text('Use password instead'),
+        ),
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('Not $first?', style: AppTextStyles.k.copyWith(color: c.muted, fontSize: 14)),
+            TextButton(onPressed: _switchAccount, child: const Text('Switch account')),
+          ],
+        ),
+      ],
     );
   }
-}
 
-class _LoginCard extends StatelessWidget {
-  const _LoginCard({
-    required this.formKey,
-    required this.nameController,
-    required this.passwordController,
-    required this.obscurePassword,
-    required this.isLoading,
-    required this.onTogglePassword,
-    required this.onLogin,
-    this.onBiometricLogin,
-  });
-
-  final GlobalKey<FormState> formKey;
-  final TextEditingController nameController;
-  final TextEditingController passwordController;
-  final bool obscurePassword;
-  final bool isLoading;
-  final VoidCallback onTogglePassword;
-  final VoidCallback onLogin;
-
-  /// Set once fingerprint login is turned on in Profile.
-  final VoidCallback? onBiometricLogin;
-
-  @override
-  Widget build(BuildContext context) {
-    final loginButton = ElevatedButton(
-      onPressed: isLoading ? null : onLogin,
-      child: isLoading
-          ? const SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: AppColors.mutedForeground,
-              ),
-            )
-          : const Text('Log in'),
-    );
-
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Form(
-        key: formKey,
+  Widget _passwordView(String? bioName) {
+    final c = context.c;
+    return Form(
+      key: _formKey,
+      child: AutofillGroup(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Sign in', style: AppTextStyles.headlineSmall),
-            const SizedBox(height: AppSpacing.sm),
+            const Align(alignment: Alignment.centerLeft, child: AppLogo()),
+            const SizedBox(height: 18),
+            Semantics(header: true, child: Text('Log in', style: AppTextStyles.headline)),
+            const SizedBox(height: 4),
+            Text('Welcome back. Your account is stored on this phone.',
+                style: AppTextStyles.k.copyWith(color: c.muted, fontSize: 15)),
+            const SizedBox(height: 18),
             TextFormField(
-              controller: nameController,
+              controller: _name,
               textInputAction: TextInputAction.next,
               textCapitalization: TextCapitalization.words,
               autofillHints: const [AutofillHints.username],
-              decoration: const InputDecoration(
-                labelText: 'Name',
-                prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
-              ),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Enter your name' : null,
+              decoration: const InputDecoration(labelText: 'Name'),
+              validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter your name' : null,
             ),
-            const SizedBox(height: AppSpacing.xs),
+            const SizedBox(height: 12),
             TextFormField(
-              controller: passwordController,
-              obscureText: obscurePassword,
+              controller: _password,
+              obscureText: _obscure,
               textInputAction: TextInputAction.done,
               autofillHints: const [AutofillHints.password],
-              onFieldSubmitted: (_) => onLogin(),
+              onFieldSubmitted: (_) => _login(),
               decoration: InputDecoration(
                 labelText: 'Password',
-                prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
                 suffixIcon: IconButton(
-                  tooltip: obscurePassword ? 'Show password' : 'Hide password',
-                  icon: Icon(
-                    obscurePassword
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                    size: 20,
-                  ),
-                  onPressed: onTogglePassword,
+                  tooltip: _obscure ? 'Show password' : 'Hide password',
+                  icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                  onPressed: () => setState(() => _obscure = !_obscure),
                 ),
               ),
               validator: (v) {
@@ -259,84 +209,52 @@ class _LoginCard extends StatelessWidget {
                 return null;
               },
             ),
-            const SizedBox(height: AppSpacing.sm),
-            if (onBiometricLogin == null)
-              loginButton
-            else
+            const SizedBox(height: 14),
+            ElevatedButton(
+              onPressed: _busy ? null : _login,
+              child: _busy
+                  ? SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: c.muted),
+                    )
+                  : const Text('Log in'),
+            ),
+            const SizedBox(height: 12),
+            if (bioName != null) ...[
               Row(
                 children: [
-                  Expanded(child: loginButton),
-                  const SizedBox(width: AppSpacing.sm),
-                  SizedBox(
-                    width: 52,
-                    height: 52,
-                    child: Tooltip(
-                      message: 'Log in with fingerprint',
-                      child: OutlinedButton(
-                        onPressed: isLoading ? null : onBiometricLogin,
-                        style: OutlinedButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          minimumSize: const Size(52, 52),
-                          foregroundColor: AppColors.primaryDark,
-                        ),
-                        child: const Icon(Icons.fingerprint_rounded, size: 28),
-                      ),
-                    ),
+                  Expanded(child: Divider(color: c.line)),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text('or', style: AppTextStyles.k.copyWith(color: c.muted)),
                   ),
+                  Expanded(child: Divider(color: c.line)),
                 ],
               ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => setState(() => _passwordMode = false),
+                icon: Icon(Icons.fingerprint_rounded, color: c.link),
+                label: const Text('Log in with fingerprint'),
+              ),
+            ] else
+              Text('After logging in, you can turn on fingerprint login in Profile.',
+                  textAlign: TextAlign.center, style: AppTextStyles.small.copyWith(color: c.muted)),
+            const SizedBox(height: 4),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text("Don't have an account?", style: AppTextStyles.bodySmall),
+                Text('New here?', style: AppTextStyles.k.copyWith(color: c.muted, fontSize: 14)),
                 TextButton(
                   onPressed: () => Navigator.pushNamed(context, '/register'),
-                  child: const Text('Sign up'),
+                  child: const Text('Create an account'),
                 ),
               ],
             ),
           ],
         ),
       ),
-    );
-  }
-}
-
-/// What the model covers, shown rather than described.
-class _CapabilityRow extends StatelessWidget {
-  const _CapabilityRow();
-
-  @override
-  Widget build(BuildContext context) {
-    return AppCard(
-      child: CropStrip(
-        caption: '${AppStats.diseaseCount} diseases across '
-            '${AppStats.cropCount} crops',
-      ),
-    );
-  }
-}
-
-class _GuestEntry extends StatelessWidget {
-  const _GuestEntry({required this.onContinue});
-
-  final VoidCallback onContinue;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Text(
-          'Or try it without an account',
-          style: AppTextStyles.bodySmall,
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        OutlinedButton.icon(
-          onPressed: onContinue,
-          icon: const Icon(Icons.arrow_forward_rounded, size: 19),
-          label: const Text('Continue as guest'),
-        ),
-      ],
     );
   }
 }

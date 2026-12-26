@@ -4,38 +4,21 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
 
 import '../core/services/api_error.dart';
 import '../core/services/api_service.dart';
 import '../core/services/scan_storage.dart';
 import '../core/theme/app_colors.dart';
-import '../core/theme/app_radius.dart';
-import '../core/theme/app_shadows.dart';
-import '../core/theme/app_spacing.dart';
 import '../core/theme/app_text_styles.dart';
+import '../core/widgets/bloom.dart';
 import '../core/widgets/scan_frame_overlay.dart';
+import '../features/plant_tracker/providers/plant_batch_provider.dart';
 
-enum _ScanStage {
-  /// Camera starting up.
-  initializing,
+enum _Stage { initializing, framing, reviewing, analysing, cameraUnavailable }
 
-  /// Live viewfinder.
-  framing,
-
-  /// A photo is captured and awaiting confirmation.
-  reviewing,
-
-  /// Uploading and running the model.
-  analysing,
-
-  /// Camera unusable — gallery still works.
-  cameraUnavailable,
-}
-
-/// The scanning experience: viewfinder, confirm, analyse.
-///
-/// A photo is never uploaded without the user confirming it, and every failure
-/// path ends in a readable message rather than a dead end.
+/// Viewfinder → confirm the photo → analyse. Nothing is analysed without the
+/// user confirming the photo, and every failure ends in a readable message.
 class ScanScreen extends StatefulWidget {
   const ScanScreen({super.key});
 
@@ -44,13 +27,12 @@ class ScanScreen extends StatefulWidget {
 }
 
 class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
-  final ImagePicker _picker = ImagePicker();
-
+  final _picker = ImagePicker();
   CameraController? _camera;
-  _ScanStage _stage = _ScanStage.initializing;
-  File? _captured;
+  _Stage _stage = _Stage.initializing;
+  File? _photo;
   String? _cameraMessage;
-  FlashMode _flashMode = FlashMode.off;
+  FlashMode _flash = FlashMode.off;
 
   @override
   void initState() {
@@ -67,17 +49,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   /// Release the camera in the background and rebuild it on resume, so the app
-  /// does not hold the hardware (or crash) across lifecycle changes.
+  /// never holds the hardware across lifecycle changes.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final controller = _camera;
     if (controller == null || !controller.value.isInitialized) return;
-
     if (state == AppLifecycleState.inactive) {
       controller.dispose();
       _camera = null;
-    } else if (state == AppLifecycleState.resumed &&
-        _stage == _ScanStage.framing) {
+    } else if (state == AppLifecycleState.resumed && _stage == _Stage.framing) {
       _initCamera();
     }
   }
@@ -85,16 +65,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   Future<void> _initCamera() async {
     try {
       final cameras = await availableCameras();
-      if (cameras.isEmpty) {
-        _failCamera('No camera was found on this device.');
-        return;
-      }
-
+      if (cameras.isEmpty) return _failCamera('No camera was found on this device.');
       final back = cameras.firstWhere(
         (c) => c.lensDirection == CameraLensDirection.back,
         orElse: () => cameras.first,
       );
-
       final controller = CameraController(
         back,
         ResolutionPreset.high,
@@ -103,59 +78,57 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       );
       await controller.initialize();
       await controller.setFlashMode(FlashMode.off);
-
       if (!mounted) {
         await controller.dispose();
         return;
       }
       setState(() {
         _camera = controller;
-        _stage = _ScanStage.framing;
+        _stage = _Stage.framing;
+        _flash = FlashMode.off;
         _cameraMessage = null;
       });
     } on CameraException catch (e) {
-      _failCamera(
-        e.code == 'CameraAccessDenied'
-            ? 'PlantDoc needs camera access to scan a leaf. You can still '
-                'choose a photo from your gallery.'
-            : 'The camera is unavailable right now. You can still choose a '
-                'photo from your gallery.',
-      );
+      _failCamera(e.code == 'CameraAccessDenied'
+          ? 'PlantDoc needs camera access to scan a leaf. You can still choose '
+              'a photo from your gallery.'
+          : 'The camera is unavailable right now. You can still choose a photo '
+              'from your gallery.');
     } catch (_) {
-      _failCamera(
-        'The camera could not be started. You can still choose a photo from '
-        'your gallery.',
-      );
+      _failCamera('The camera could not be started. You can still choose a '
+          'photo from your gallery.');
     }
   }
 
   void _failCamera(String message) {
     if (!mounted) return;
     setState(() {
-      _stage = _ScanStage.cameraUnavailable;
+      _stage = _Stage.cameraUnavailable;
       _cameraMessage = message;
     });
   }
 
   Future<void> _capture() async {
     final controller = _camera;
-    if (controller == null || !controller.value.isInitialized) return;
-    if (controller.value.isTakingPicture) return;
-
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        controller.value.isTakingPicture) {
+      return;
+    }
     try {
       await HapticFeedback.mediumImpact();
       final shot = await controller.takePicture();
       if (!mounted) return;
       setState(() {
-        _captured = File(shot.path);
-        _stage = _ScanStage.reviewing;
+        _photo = File(shot.path);
+        _stage = _Stage.reviewing;
       });
     } catch (_) {
-      _showMessage("We couldn't take that photo. Please try again.");
+      _say("We couldn't take that photo. Please try again.");
     }
   }
 
-  Future<void> _pickFromGallery() async {
+  Future<void> _gallery() async {
     try {
       final picked = await _picker.pickImage(
         source: ImageSource.gallery,
@@ -165,163 +138,181 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       );
       if (picked == null || !mounted) return;
       setState(() {
-        _captured = File(picked.path);
-        _stage = _ScanStage.reviewing;
+        _photo = File(picked.path);
+        _stage = _Stage.reviewing;
       });
     } catch (_) {
-      _showMessage("We couldn't open your gallery. Please try again.");
+      _say("We couldn't open your gallery. Please try again.");
     }
   }
 
   Future<void> _toggleFlash() async {
     final controller = _camera;
     if (controller == null || !controller.value.isInitialized) return;
-    final next = _flashMode == FlashMode.off ? FlashMode.torch : FlashMode.off;
+    final next = _flash == FlashMode.off ? FlashMode.torch : FlashMode.off;
     try {
       await controller.setFlashMode(next);
-      if (mounted) setState(() => _flashMode = next);
+      if (mounted) setState(() => _flash = next);
     } catch (_) {
-      _showMessage('This device does not support the flash.');
+      _say('This device does not support the flash.');
     }
   }
 
-  void _retake() {
-    setState(() {
-      _captured = null;
-      _stage = _camera != null ? _ScanStage.framing : _ScanStage.cameraUnavailable;
-    });
-  }
+  void _retake() => setState(() {
+        _photo = null;
+        _stage = _camera != null ? _Stage.framing : _Stage.cameraUnavailable;
+      });
 
   Future<void> _analyse() async {
-    final image = _captured;
-    if (image == null || _stage == _ScanStage.analysing) return;
-
-    setState(() => _stage = _ScanStage.analysing);
-
+    final image = _photo;
+    if (image == null || _stage == _Stage.analysing) return;
+    setState(() => _stage = _Stage.analysing);
+    // Set when the scan was started from one of the user's plants.
+    final batchId = ModalRoute.of(context)?.settings.arguments as String?;
+    final plants = context.read<PlantBatchProvider>();
     try {
       final result = await ApiService.detect(image);
-      // Save locally first — a scan is never lost to a cloud failure. An
-      // unidentifiable photo is not a diagnosis, so it is not stored.
+      // Saved locally first, so a scan is never lost. A photo with no leaf is
+      // not a diagnosis, so it is not stored.
+      String? plantName;
       if (result.isIdentifiable) {
-        await ScanStorage.saveResult(result);
+        await ScanStorage.saveResult(result, batchId: batchId);
+        if (batchId != null) {
+          await plants.recordScan(batchId,
+              note: '${result.disease} · ${result.confidencePercent}%');
+          plantName = plants.batches.where((b) => b.id == batchId).firstOrNull?.name;
+        }
       }
       if (!mounted) return;
-      await Navigator.pushReplacementNamed(
-        context,
-        '/result',
-        arguments: result,
-      );
+      await Navigator.pushReplacementNamed(context, '/result', arguments: (result, plantName));
     } catch (e) {
       if (!mounted) return;
-      final error = ApiError.from(e);
-      setState(() => _stage = _ScanStage.reviewing);
-      _showMessage(error.message);
+      setState(() => _stage = _Stage.reviewing);
+      _say(ApiError.from(e).message);
     }
   }
 
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _say(String message) => showToast(context, message);
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: Column(
+    final c = context.c;
+    final busy = _stage == _Stage.analysing;
+    final tip = switch (_stage) {
+      _Stage.reviewing => 'Is the leaf sharp and filling the frame?',
+      _Stage.analysing => 'Reading the leaf…',
+      _ => 'Fill the frame with one leaf',
+    };
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Column(
           children: [
-            _Header(
-              onBack: () => Navigator.maybePop(context),
-              busy: _stage == _ScanStage.analysing,
-            ),
-            Expanded(child: _buildViewfinder()),
-            _buildControls(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildViewfinder() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-      child: ClipRRect(
-        borderRadius: AppRadius.hero,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ColoredBox(color: AppColors.foreground, child: _viewfinderContent()),
-            if (_stage == _ScanStage.framing ||
-                _stage == _ScanStage.reviewing ||
-                _stage == _ScanStage.analysing)
-              const Padding(
-                padding: EdgeInsets.all(AppSpacing.lg),
-                child: ScanFrameOverlay(),
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ColoredBox(color: Colors.black, child: _viewfinder()),
+                  if (_stage != _Stage.initializing && _stage != _Stage.cameraUnavailable)
+                    const ScanFrameOverlay(),
+                  if (busy) const _Analysing(),
+                  SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: Row(
+                        children: [
+                          _DarkCircle(
+                            icon: Icons.arrow_back_rounded,
+                            label: _stage == _Stage.reviewing ? 'Retake' : 'Back',
+                            onTap: busy
+                                ? null
+                                : _stage == _Stage.reviewing
+                                    ? _retake
+                                    : () => Navigator.maybePop(context),
+                          ),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.6),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(tip,
+                                  maxLines: 2,
+                                  style: AppTextStyles.k.copyWith(color: Colors.white)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            if (_stage == _ScanStage.analysing) const _AnalysingOverlay(),
+            ),
+            Container(
+              decoration: BoxDecoration(
+                color: c.bg,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
+                  child: _controls(),
+                ),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _viewfinderContent() {
+  Widget _viewfinder() {
     switch (_stage) {
-      case _ScanStage.initializing:
-        return const Center(
-          child: CircularProgressIndicator(color: AppColors.onPrimary),
-        );
-
-      case _ScanStage.cameraUnavailable:
+      case _Stage.initializing:
+        return const Center(child: CircularProgressIndicator(color: Colors.white));
+      case _Stage.cameraUnavailable:
         return Center(
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
+            padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
-                  Icons.no_photography_outlined,
-                  size: 44,
-                  color: AppColors.onPrimary,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  _cameraMessage ?? 'The camera is unavailable.',
-                  textAlign: TextAlign.center,
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.onPrimary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
+                const Icon(Icons.no_photography_outlined, size: 40, color: Colors.white),
+                const SizedBox(height: 12),
+                Text(_cameraMessage ?? 'The camera is unavailable.',
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.body.copyWith(color: Colors.white)),
+                const SizedBox(height: 16),
                 OutlinedButton.icon(
                   onPressed: _initCamera,
                   icon: const Icon(Icons.refresh_rounded, size: 18),
                   label: const Text('Try the camera again'),
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(220, 46),
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white, width: 2),
                   ),
                 ),
               ],
             ),
           ),
         );
-
-      case _ScanStage.reviewing:
-      case _ScanStage.analysing:
-        final image = _captured;
-        if (image == null) return const SizedBox.shrink();
-        return Image.file(image, fit: BoxFit.cover);
-
-      case _ScanStage.framing:
+      case _Stage.reviewing:
+      case _Stage.analysing:
+        final photo = _photo;
+        return photo == null
+            ? const SizedBox.shrink()
+            : Image.file(photo, fit: BoxFit.cover, semanticLabel: 'Your leaf photo');
+      case _Stage.framing:
         final controller = _camera;
         if (controller == null || !controller.value.isInitialized) {
-          return const Center(
-            child: CircularProgressIndicator(color: AppColors.onPrimary),
-          );
+          return const Center(child: CircularProgressIndicator(color: Colors.white));
         }
-        // Fill the rounded frame without distorting the sensor aspect ratio.
+        // Fill the frame without distorting the sensor's aspect ratio.
         return FittedBox(
           fit: BoxFit.cover,
           child: SizedBox(
@@ -333,256 +324,154 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
   }
 
-  Widget _buildControls() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.lg,
-      ),
-      child: switch (_stage) {
-        _ScanStage.analysing => Text(
-            'This usually takes a few seconds.',
-            textAlign: TextAlign.center,
-            style: AppTextStyles.bodySmall,
-          ),
-        _ScanStage.reviewing => Row(
+  Widget _controls() {
+    return switch (_stage) {
+      _Stage.analysing => const SizedBox(height: 80),
+      _Stage.reviewing => SizedBox(
+          height: 80,
+          child: Row(
             children: [
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: _retake,
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: const Text('Retake'),
+                  icon: const Icon(Icons.refresh_rounded, size: 20),
+                  label: const FittedBox(child: Text('Retake')),
                 ),
               ),
-              const SizedBox(width: AppSpacing.sm),
+              const SizedBox(width: 10),
               Expanded(
                 flex: 2,
                 child: ElevatedButton.icon(
                   onPressed: _analyse,
-                  icon: const Icon(Icons.auto_awesome_rounded, size: 19),
-                  label: const Text('Use this photo'),
-                ),
-              ),
-            ],
-          ),
-        _ => _CaptureRow(
-            canCapture: _stage == _ScanStage.framing,
-            flashOn: _flashMode != FlashMode.off,
-            onGallery: _pickFromGallery,
-            onCapture: _capture,
-            onFlash: _stage == _ScanStage.framing ? _toggleFlash : null,
-          ),
-      },
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  const _Header({required this.onBack, required this.busy});
-
-  final VoidCallback onBack;
-  final bool busy;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.xs,
-        AppSpacing.xs,
-        AppSpacing.md,
-        AppSpacing.sm,
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: onBack,
-            icon: const Icon(Icons.arrow_back_rounded),
-            tooltip: 'Back',
-            iconSize: 22,
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  busy ? 'Analysing' : 'Scan your plant',
-                  style: AppTextStyles.headlineSmall,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  busy
-                      ? 'Hold on while PlantDoc AI reads the leaf.'
-                      : 'Place a clear photo of the affected leaf inside the frame.',
-                  style: AppTextStyles.bodySmall,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Replaces the capture UI while the model runs — informative, and it keeps
-/// the screen interactive rather than freezing behind a modal spinner.
-class _AnalysingOverlay extends StatelessWidget {
-  const _AnalysingOverlay();
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ColoredBox(color: AppColors.foreground.withValues(alpha: 0.55)),
-        const Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
-          child: ScanSweepLine(),
-        ),
-        Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 36,
-                height: 36,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: AppColors.onPrimary,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'Analysing your plant...',
-                style: AppTextStyles.headlineSmall.copyWith(
-                  color: AppColors.onPrimary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'PlantDoc AI is examining the leaf',
-                style: AppTextStyles.bodySmall.copyWith(
-                  color: AppColors.onPrimary.withValues(alpha: 0.8),
+                  icon: const Icon(Icons.check_rounded, size: 20),
+                  label: const FittedBox(child: Text('Use this photo')),
                 ),
               ),
             ],
           ),
         ),
-      ],
-    );
+      _ => Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            _RoundButton(
+              icon: Icons.photo_library_outlined,
+              label: 'Choose from gallery',
+              onTap: _gallery,
+            ),
+            _ShutterButton(onTap: _stage == _Stage.framing ? _capture : null),
+            _RoundButton(
+              icon: _flash == FlashMode.off ? Icons.flash_off_rounded : Icons.flash_on_rounded,
+              label: _flash == FlashMode.off ? 'Turn flash on' : 'Turn flash off',
+              on: _flash != FlashMode.off,
+              onTap: _stage == _Stage.framing ? _toggleFlash : null,
+            ),
+          ],
+        ),
+    };
   }
 }
 
-class _CaptureRow extends StatelessWidget {
-  const _CaptureRow({
-    required this.canCapture,
-    required this.flashOn,
-    required this.onGallery,
-    required this.onCapture,
-    required this.onFlash,
-  });
-
-  final bool canCapture;
-  final bool flashOn;
-  final VoidCallback onGallery;
-  final VoidCallback onCapture;
-  final VoidCallback? onFlash;
+class _Analysing extends StatelessWidget {
+  const _Analysing();
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: [
-        _RoundAction(
-          icon: Icons.photo_library_outlined,
-          label: 'Choose from gallery',
-          onTap: onGallery,
-        ),
-        Semantics(
-          button: true,
-          label: 'Capture photo',
-          child: Tooltip(
-            message: 'Capture photo',
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: canCapture ? onCapture : null,
-                customBorder: const CircleBorder(),
-                child: Ink(
-                  width: 76,
-                  height: 76,
-                  decoration: BoxDecoration(
-                    color: canCapture ? AppColors.primary : AppColors.cardElevated,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.surface, width: 4),
-                    boxShadow: canCapture ? AppShadows.lifted : null,
-                  ),
-                  child: Icon(
-                    Icons.camera_alt_rounded,
-                    size: 30,
-                    color: canCapture
-                        ? AppColors.onPrimary
-                        : AppColors.mutedForeground,
-                  ),
-                ),
-              ),
+    return ColoredBox(
+      color: const Color(0xFF141E18).withValues(alpha: 0.62),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox.square(
+              dimension: 44,
+              child: CircularProgressIndicator(strokeWidth: 4, color: Colors.white),
             ),
-          ),
+            const SizedBox(height: 14),
+            Text('Analysing your plant…', style: AppTextStyles.bar.copyWith(color: Colors.white)),
+          ],
         ),
-        _RoundAction(
-          icon: flashOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
-          label: flashOn ? 'Turn flash off' : 'Turn flash on',
-          onTap: onFlash,
-        ),
-      ],
+      ),
     );
   }
 }
 
-class _RoundAction extends StatelessWidget {
-  const _RoundAction({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
+class _DarkCircle extends StatelessWidget {
+  const _DarkCircle({required this.icon, required this.label, required this.onTap});
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
 
   @override
+  Widget build(BuildContext context) => IconButton(
+        onPressed: onTap,
+        tooltip: label,
+        style: IconButton.styleFrom(
+          backgroundColor: Colors.black.withValues(alpha: 0.55),
+          foregroundColor: Colors.white,
+          fixedSize: const Size(44, 44),
+        ),
+        icon: Icon(icon),
+      );
+}
+
+class _ShutterButton extends StatelessWidget {
+  const _ShutterButton({required this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
   Widget build(BuildContext context) {
+    final c = context.c;
     final enabled = onTap != null;
     return Semantics(
       button: true,
       enabled: enabled,
-      label: label,
+      label: 'Capture photo',
+      excludeSemantics: true,
       child: Tooltip(
-        message: label,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            customBorder: const CircleBorder(),
-            child: Ink(
-              width: 54,
-              height: 54,
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                shape: BoxShape.circle,
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Icon(
-                icon,
-                size: 22,
-                color: enabled ? AppColors.foreground : AppColors.mutedForeground,
-              ),
+        message: 'Capture photo',
+        child: InkResponse(
+          onTap: onTap,
+          radius: 44,
+          child: Container(
+            width: 80,
+            height: 80,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: enabled ? c.green : c.track,
+              border: Border.all(color: c.mint, width: 5),
             ),
+            child: Icon(Icons.photo_camera_outlined, color: enabled ? c.onGreen : c.muted, size: 30),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({required this.icon, required this.label, required this.onTap, this.on = false});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return IconButton(
+      onPressed: onTap,
+      tooltip: label,
+      iconSize: 24,
+      style: IconButton.styleFrom(
+        fixedSize: const Size(54, 54),
+        backgroundColor: on ? c.butter : c.tile,
+        foregroundColor: c.ink,
+        side: BorderSide(color: c.line, width: 2),
+      ),
+      icon: Icon(icon),
     );
   }
 }

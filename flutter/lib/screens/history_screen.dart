@@ -1,22 +1,23 @@
 import 'package:flutter/material.dart';
 
+import '../core/navigation/app_navigator.dart';
+import '../core/navigation/main_shell.dart';
 import '../core/services/scan_storage.dart';
 import '../core/theme/app_colors.dart';
-import '../core/theme/app_radius.dart';
 import '../core/theme/app_spacing.dart';
 import '../core/theme/app_text_styles.dart';
 import '../core/utils/formatting.dart';
 import '../core/widgets/app_shell.dart';
+import '../core/widgets/bloom.dart';
 import '../core/widgets/scan_activity_tile.dart';
 import '../core/widgets/state_views.dart';
 import '../data/models/detection_result.dart';
+import 'plant_tracker_screen.dart' show PlantsHistorySwitch;
 
 enum HistoryFilter { all, healthy, diseased }
 
-/// Past diagnoses, searchable and filterable.
-///
-/// Search and filtering run over the already-loaded local list, so they keep
-/// working with no network.
+/// Every saved scan, grouped by day, searchable and filterable. All of it runs
+/// over the local list, so it works offline.
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
 
@@ -25,29 +26,29 @@ class HistoryScreen extends StatefulWidget {
 }
 
 class _HistoryScreenState extends State<HistoryScreen> {
-  final TextEditingController _searchController = TextEditingController();
-
+  final _search = TextEditingController();
   List<Map<String, dynamic>> _all = const [];
   ViewStatus _status = ViewStatus.loading;
   HistoryFilter _filter = HistoryFilter.all;
   String _query = '';
 
+  final _shell = MainShell.current;
+
   @override
   void initState() {
     super.initState();
     _load();
+    _shell?.scansChanged.addListener(_load);
   }
 
   @override
   void dispose() {
-    _searchController.dispose();
+    _shell?.scansChanged.removeListener(_load);
+    _search.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    if (mounted && _status != ViewStatus.loading) {
-      setState(() => _status = ViewStatus.loading);
-    }
     final scans = await ScanStorage.getAll();
     if (!mounted) return;
     setState(() {
@@ -57,310 +58,268 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   List<Map<String, dynamic>> get _visible {
-    final query = _query.trim().toLowerCase();
-    return _all.where((scan) {
-      final healthy = scan['isHealthy'] == true;
-      final matchesFilter = switch (_filter) {
+    final q = _query.trim().toLowerCase();
+    return _all.where((s) {
+      final healthy = s['isHealthy'] == true;
+      final keep = switch (_filter) {
         HistoryFilter.all => true,
         HistoryFilter.healthy => healthy,
         HistoryFilter.diseased => !healthy,
       };
-      if (!matchesFilter) return false;
-      if (query.isEmpty) return true;
-
-      final haystack = [
-        scan['disease']?.toString() ?? '',
-        scan['plant']?.toString() ?? '',
-      ].join(' ').toLowerCase();
-      return haystack.contains(query);
+      if (!keep) return false;
+      if (q.isEmpty) return true;
+      return '${s['disease'] ?? ''} ${s['plant'] ?? ''}'.toLowerCase().contains(q);
     }).toList();
   }
 
-  Future<void> _confirmClear() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Clear all scans?'),
-        content: const Text(
-          'This permanently removes every saved diagnosis. It cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            child: const Text('Clear all'),
-          ),
-        ],
-      ),
-    );
+  void _resetFilters() {
+    _search.clear();
+    setState(() {
+      _query = '';
+      _filter = HistoryFilter.all;
+    });
+  }
 
-    if (confirmed != true) return;
+  Future<void> _confirmClear() async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Clear all scans?',
+      message: 'This permanently removes every saved diagnosis from this phone. It cannot be undone.',
+      confirm: 'Clear all',
+      destructive: true,
+    );
+    if (!ok) return;
     await ScanStorage.clearAll();
     await _load();
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     final visible = _visible;
+    final count = _all.length;
 
     return AppShell(
       onRefresh: _load,
-      body: Column(
-        children: [
-          _Header(
-            total: _all.length,
-            onClear: _all.isEmpty ? null : _confirmClear,
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            child: TextField(
-              controller: _searchController,
-              onChanged: (value) => setState(() => _query = value),
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: 'Search by disease or plant',
-                prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                        tooltip: 'Clear search',
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() => _query = '');
-                        },
-                      ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: 12,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          _FilterRow(
-            selected: _filter,
-            onChanged: (f) => setState(() => _filter = f),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Expanded(child: _buildList(visible)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildList(List<Map<String, dynamic>> visible) {
-    if (_status == ViewStatus.loading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
-        child: LoadingState(rows: 5),
-      );
-    }
-
-    if (_all.isEmpty) {
-      return _centered(
-        const EmptyState(
-          icon: Icons.history_rounded,
-          title: 'No scans yet',
-          message:
-              'Scan your first plant to start building your plant health '
-              'history.',
-        ),
-      );
-    }
-
-    if (visible.isEmpty) {
-      return _centered(
-        EmptyState(
-          icon: Icons.search_off_rounded,
-          title: 'No matches',
-          message: _query.isNotEmpty
-              ? 'Nothing matches "$_query". Try a different search.'
-              : 'No scans in this category yet.',
-          actionLabel: 'Show all scans',
-          onAction: () {
-            _searchController.clear();
-            setState(() {
-              _query = '';
-              _filter = HistoryFilter.all;
-            });
-          },
-          compact: true,
-        ),
-      );
-    }
-
-    // ListView.builder so only visible rows are built, however long the
-    // history gets.
-    return ListView.separated(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        0,
-        AppSpacing.md,
-        AppScrollBody.navClearance(context),
-      ),
-      itemCount: visible.length,
-      separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.xs),
-      itemBuilder: (context, index) {
-        final scan = visible[index];
-        return ScanActivityTile(
-          title: scan['disease']?.toString() ?? 'Unknown',
-          plant: scan['plant']?.toString(),
-          subtitle: formatRelativeTimestamp(scan['timestamp']),
-          confidence: confidencePercentOf(scan['confidence']),
-          isHealthy: scan['isHealthy'] == true,
-          isIdentifiable: scan['isIdentifiable'] as bool? ?? true,
-          imagePath: scan['imagePath'] as String?,
-        );
-      },
-    );
-  }
-
-  Widget _centered(Widget child) => ListView(
+      body: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          AppSpacing.lg,
-          AppSpacing.md,
-          AppScrollBody.navClearance(context),
-        ),
-        children: [child],
-      );
-}
-
-class _Header extends StatelessWidget {
-  const _Header({required this.total, required this.onClear});
-
-  final int total;
-  final VoidCallback? onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.xs,
-        AppSpacing.md,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(AppSpacing.page, AppSpacing.md, AppSpacing.page, 0),
+            sliver: SliverList.list(
               children: [
-                Text('Scan history', style: AppTextStyles.headlineMedium),
-                const SizedBox(height: 2),
-                Text(
-                  total == 0
+                PageTitle(
+                  title: 'History',
+                  subtitle: count == 0
                       ? 'Your diagnoses will appear here'
-                      : '$total ${total == 1 ? 'scan' : 'scans'} saved',
-                  style: AppTextStyles.bodySmall,
+                      : '$count ${count == 1 ? 'entry' : 'entries'} on this phone',
+                  trailing: count == 0
+                      ? null
+                      : CircleButton(
+                          tooltip: 'Clear all scans',
+                          icon: Icons.delete_outline_rounded,
+                          onTap: _confirmClear,
+                        ),
                 ),
+                const SizedBox(height: 14),
+                const PlantsHistorySwitch(plants: false),
+                if (count > 0) ...[
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _search,
+                    onChanged: (v) => setState(() => _query = v),
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: 'Search disease or crop',
+                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      border: _pill(c.field),
+                      enabledBorder: _pill(c.field),
+                      focusedBorder: _pill(c.green),
+                      suffixIcon: _query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () {
+                                _search.clear();
+                                setState(() => _query = '');
+                              },
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _FilterChips(selected: _filter, onChanged: (f) => setState(() => _filter = f)),
+                ],
+                const SizedBox(height: 14),
               ],
             ),
           ),
-          if (onClear != null)
-            IconButton(
-              onPressed: onClear,
-              icon: const Icon(Icons.delete_outline_rounded),
-              tooltip: 'Clear all scans',
-              iconSize: 22,
-            ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpacing.page, 0, AppSpacing.page, AppSpacing.navClearance),
+            sliver: _body(visible),
+          ),
         ],
       ),
     );
   }
+
+  static OutlineInputBorder _pill(Color color) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(999),
+        borderSide: BorderSide(color: color, width: 2),
+      );
+
+  void _open(Map<String, dynamic> s) => Navigator.pushNamed(
+        context,
+        '/result',
+        arguments: DetectionResult.fromStorageJson(s),
+      );
+
+  Widget _body(List<Map<String, dynamic>> visible) {
+    if (_status == ViewStatus.loading) {
+      return const SliverToBoxAdapter(child: LoadingState(rows: 5));
+    }
+    if (_all.isEmpty) {
+      return SliverToBoxAdapter(
+        child: EmptyState(
+          icon: Icons.menu_book_outlined,
+          title: 'No scans yet',
+          message: 'Scan a leaf and the diagnosis is saved here, on this phone.',
+          actionLabel: 'Scan a leaf',
+          onAction: () => AppNavigator.goToScan(context),
+        ),
+      );
+    }
+    if (visible.isEmpty) {
+      return SliverToBoxAdapter(
+        child: EmptyState(
+          icon: Icons.search_off_rounded,
+          title: 'No matches',
+          message: _query.isNotEmpty ? 'Nothing matches "$_query".' : 'No scans in this group yet.',
+          actionLabel: 'Show all',
+          onAction: _resetFilters,
+        ),
+      );
+    }
+
+    // Group by calendar day, newest first (storage order is newest first).
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final s in visible) {
+      groups.putIfAbsent(_dayLabel(s['timestamp']), () => []).add(s);
+    }
+    final days = groups.entries.toList();
+    final c = context.c;
+
+    // A builder, so only the days on screen are built, however long the log.
+    return SliverList.builder(
+      itemCount: days.length,
+      itemBuilder: (context, i) => Padding(
+        padding: EdgeInsets.only(top: i == 0 ? 0 : 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              child: Semantics(
+                header: true,
+                child: Text(days[i].key.toUpperCase(), style: AppTextStyles.day.copyWith(color: c.muted)),
+              ),
+            ),
+            Tile(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Column(
+                children: [
+                  for (var j = 0; j < days[i].value.length; j++) ...[
+                    if (j > 0) Divider(color: c.line),
+                    Builder(builder: (_) {
+                      final s = days[i].value[j];
+                      return ScanActivityTile(
+                        title: s['disease']?.toString() ?? 'Unknown',
+                        plant: s['plant']?.toString(),
+                        subtitle: _timeOf(s['timestamp']),
+                        confidence: confidencePercentOf(s['confidence']),
+                        isHealthy: s['isHealthy'] == true,
+                        isIdentifiable: s['isIdentifiable'] as bool? ?? true,
+                        imagePath: s['imagePath'] as String?,
+                        onTap: () => _open(s),
+                      );
+                    }),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _dayLabel(Object? raw) {
+    final t = DateTime.tryParse(raw?.toString() ?? '')?.toLocal();
+    if (t == null) return 'Undated';
+    final now = DateTime.now();
+    final days = DateTime(now.year, now.month, now.day)
+        .difference(DateTime(t.year, t.month, t.day))
+        .inDays;
+    if (days == 0) return 'Today';
+    if (days == 1) return 'Yesterday';
+    return formatDate(t);
+  }
+
+  static String _timeOf(Object? raw) {
+    final t = DateTime.tryParse(raw?.toString() ?? '')?.toLocal();
+    if (t == null) return '';
+    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    return '$h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'am' : 'pm'}';
+  }
 }
 
-class _FilterRow extends StatelessWidget {
-  const _FilterRow({required this.selected, required this.onChanged});
+/// All / Healthy / Diseased chips.
+class _FilterChips extends StatelessWidget {
+  const _FilterChips({required this.selected, required this.onChanged});
 
   final HistoryFilter selected;
   final ValueChanged<HistoryFilter> onChanged;
 
-  @override
-  Widget build(BuildContext context) {
-    const labels = {
-      HistoryFilter.all: 'All',
-      HistoryFilter.healthy: 'Healthy',
-      HistoryFilter.diseased: 'Diseased',
-    };
-
-    return SizedBox(
-      // 48dp so each chip clears the Android touch-target minimum.
-      height: 48,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-        children: [
-          for (final entry in labels.entries)
-            Padding(
-              padding: const EdgeInsets.only(right: AppSpacing.xs),
-              child: _Chip(
-                label: entry.value,
-                selected: selected == entry.key,
-                onTap: () => onChanged(entry.key),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
+  static const _labels = {
+    HistoryFilter.all: 'All',
+    HistoryFilter.healthy: 'Healthy',
+    HistoryFilter.diseased: 'Diseased',
+  };
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      excludeSemantics: true,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          child: Ink(
-            decoration: BoxDecoration(
-              color: selected ? AppColors.primary : AppColors.surface,
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              border: Border.all(
-                color: selected ? AppColors.primary : AppColors.border,
-              ),
-            ),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              alignment: Alignment.center,
-              child: Text(
-                label,
-                style: AppTextStyles.labelLarge
-                    .withWeight(selected ? FontWeight.w600 : FontWeight.w500)
-                    .copyWith(
-                      color:
-                          selected ? AppColors.onPrimary : AppColors.foreground,
-                    ),
+    final c = context.c;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final e in _labels.entries)
+          Semantics(
+            button: true,
+            selected: selected == e.key,
+            excludeSemantics: true,
+            label: e.value,
+            child: Material(
+              color: selected == e.key ? c.ink : c.tile,
+              shape: StadiumBorder(side: BorderSide(color: selected == e.key ? c.ink : c.field, width: 2)),
+              child: InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: () => onChanged(e.key),
+                child: Container(
+                  height: 40,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  alignment: Alignment.center,
+                  child: Text(e.value,
+                      style: AppTextStyles.label.copyWith(
+                        fontSize: 13.5,
+                        color: selected == e.key ? c.bg : c.muted,
+                      )),
+                ),
               ),
             ),
           ),
-        ),
-      ),
+      ],
     );
   }
 }

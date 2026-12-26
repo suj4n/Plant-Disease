@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 
+import '../core/constants/app_stats.dart';
 import '../core/navigation/app_navigator.dart';
+import '../core/services/scan_storage.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 import '../core/theme/app_text_styles.dart';
-import '../core/widgets/app_card.dart';
-import '../core/widgets/crop_thumb.dart';
+import '../core/utils/formatting.dart';
+import '../core/widgets/bloom.dart';
 import '../features/plant_tracker/models/plant_batch.dart';
 import '../features/plant_tracker/providers/plant_batch_provider.dart';
 import '../features/plant_tracker/widgets/batch_timeline.dart';
@@ -24,7 +25,8 @@ class PlantBatchDetailScreen extends StatefulWidget {
 
 class _PlantBatchDetailScreenState extends State<PlantBatchDetailScreen> {
   PlantBatch? _batch;
-  List<BatchTimelineEvent> _timeline = [];
+  List<BatchTimelineEvent> _timeline = const [];
+  Map<String, dynamic>? _latestScan;
   bool _loading = true;
 
   @override
@@ -37,254 +39,217 @@ class _PlantBatchDetailScreenState extends State<PlantBatchDetailScreen> {
     final provider = context.read<PlantBatchProvider>();
     final batch = await provider.getBatch(widget.batchId);
     final timeline = await provider.getTimeline(widget.batchId);
+    final latest = await ScanStorage.latestFor(widget.batchId);
     if (!mounted) return;
     setState(() {
       _batch = batch;
       _timeline = timeline;
+      _latestScan = latest;
       _loading = false;
     });
   }
 
-  Future<void> _editBatch() async {
+  Future<void> _edit() async {
     final batch = _batch;
     if (batch == null) return;
-
     final result = await CreateBatchSheet.show(
       context,
       initialName: batch.name,
       initialPlantType: batch.plantType,
       initialPlantedDate: batch.plantedDate,
-      title: 'Edit batch',
-      submitLabel: 'Update batch',
+      title: 'Edit plant',
+      submitLabel: 'Save changes',
     );
     if (result == null || !mounted) return;
-
     final ok = await context.read<PlantBatchProvider>().updateBatch(
           id: batch.id,
           name: result['name'] as String,
           plantType: result['plantType'] as String,
           plantedDate: result['plantedDate'] as DateTime,
         );
-    if (!mounted) return;
-    if (ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Batch updated'),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      await _load();
-    }
+    if (!mounted || !ok) return;
+    showToast(context, 'Plant updated');
+    await _load();
   }
 
-  Future<void> _deleteBatch() async {
+  Future<void> _delete() async {
     final batch = _batch;
     if (batch == null) return;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.cardElevated,
-        title: const Text('Delete batch?'),
-        content: Text(
-          'Remove "${batch.name}" and cancel its reminders?',
-          style: AppTextStyles.bodyMedium,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              'Delete',
-              style: AppTextStyles.labelLarge.copyWith(color: AppColors.error),
-            ),
-          ),
-        ],
-      ),
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete this plant?',
+      message: '"${batch.name}" and its reminders will be removed. Its scans stay in your history.',
+      confirm: 'Delete',
+      destructive: true,
     );
-
-    if (confirmed != true || !mounted) return;
-
-    final ok =
-        await context.read<PlantBatchProvider>().deleteBatch(batch.id);
-    if (!mounted) return;
-    if (ok) {
+    if (!ok || !mounted) return;
+    if (await context.read<PlantBatchProvider>().deleteBatch(batch.id) && mounted) {
+      showToast(context, 'Plant deleted');
       Navigator.pop(context);
     }
   }
 
-  Future<void> _triggerScan() async {
+  Future<void> _scan() async {
     final batch = _batch;
     if (batch == null) return;
-
-    await context.read<PlantBatchProvider>().recordScan(batch.id);
-    if (!mounted) return;
-    AppNavigator.goToScan(context);
-    await _load();
+    await AppNavigator.goToScan(context, batchId: batch.id);
+    if (mounted) await _load();
   }
 
   @override
   Widget build(BuildContext context) {
+    final batch = _batch;
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: Text(_batch?.name ?? 'Batch details'),
-        actions: [
-          if (_batch != null)
-            PopupMenuButton<String>(
-              icon: const Icon(Icons.more_vert),
-              onSelected: (value) {
-                switch (value) {
-                  case 'edit':
-                    _editBatch();
-                  case 'delete':
-                    _deleteBatch();
-                }
-              },
-              itemBuilder: (context) => [
-                const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                PopupMenuItem(
-                  value: 'delete',
-                  child: Text(
-                    'Delete',
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: AppColors.error,
-                    ),
+      body: SafeArea(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.page, 12, AppSpacing.page, AppSpacing.lg),
+                children: [
+                  TopBar(
+                    title: 'Plant',
+                    trailing: batch == null
+                        ? null
+                        : CircleButton(tooltip: 'Edit plant', icon: Icons.edit_outlined, onTap: _edit),
                   ),
-                ),
-              ],
-            ),
-        ],
+                  const SizedBox(height: AppSpacing.gap),
+                  if (batch == null)
+                    Tile(child: Text('That plant is no longer available.', style: AppTextStyles.body))
+                  else
+                    ..._content(batch),
+                ],
+              ),
       ),
-      body: switch ((_loading, _batch)) {
-        (true, _) => const Center(child: CircularProgressIndicator()),
-        (_, null) => Center(
-            child: Text(
-              'That plant is no longer available.',
-              style: AppTextStyles.bodyLarge,
-            ),
-          ),
-        (_, final batch?) => _buildContent(batch),
-      },
     );
   }
 
-  Widget _buildContent(PlantBatch batch) {
-
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          AppSpacing.sm,
-          AppSpacing.md,
-          AppSpacing.lg,
-        ),
+  List<Widget> _content(PlantBatch batch) {
+    final c = context.c;
+    final due = batch.daysUntilNextReminder <= 0;
+    final scan = _latestScan;
+    const gap = SizedBox(height: AppSpacing.gap);
+    return [
+      Tile(
+        padding: EdgeInsets.zero,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AppCard(
-              child: Row(
+            SizedBox(
+              height: 194,
+              child: Stack(
+                clipBehavior: Clip.none,
                 children: [
-                  CropThumb(plantType: batch.plantType, size: 56),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(batch.plantType, style: AppTextStyles.bodySmall),
-                        Text(batch.name, style: AppTextStyles.headlineSmall),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${batch.daysSincePlanted} days since planting',
-                          style: AppTextStyles.labelMedium.copyWith(
-                            color: AppColors.primary,
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: 160,
+                    child: scan != null
+                        ? LeafPhoto(
+                            path: scan['imagePath'] as String?,
+                            plantType: batch.plantType,
+                            width: double.infinity,
+                            height: 160,
+                            semanticLabel: 'Your latest scan of this plant',
+                          )
+                        : Image.asset(
+                            AppStats.cropByName(batch.plantType).image,
+                            fit: BoxFit.cover,
+                            semanticLabel: '${batch.plantType} photo',
                           ),
-                        ),
-                      ],
+                  ),
+                  Positioned(
+                    left: 10,
+                    top: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: c.tile.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        scan != null
+                            ? 'Your latest scan · ${formatRelativeTimestamp(scan['timestamp'])}'
+                            : 'Scan this plant to use your own photo',
+                        style: AppTextStyles.small.copyWith(fontWeight: FontWeight.w800, fontSize: 11.5),
+                      ),
                     ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Center(child: CropAvatar(plantType: batch.plantType, size: 68, ring: c.tile)),
                   ),
                 ],
               ),
-            ).animate().fadeIn(duration: 300.ms),
-            const SizedBox(height: AppSpacing.md),
-            Row(
-              children: [
-                Expanded(
-                  child: _InfoChip(
-                    label: 'Planted',
-                    value: batch.plantedDateLabel,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+              child: Column(
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(batch.name, textAlign: TextAlign.center, style: AppTextStyles.name),
                   ),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Expanded(
-                  child: _InfoChip(
-                    label: 'Next reminder',
-                    value: batch.nextReminderLabel,
-                    highlight: true,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            Text('Timeline', style: AppTextStyles.headlineSmall),
-            const SizedBox(height: AppSpacing.sm),
-            AppCard(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: BatchTimeline(events: _timeline),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            ElevatedButton.icon(
-              onPressed: _triggerScan,
-              icon: const Icon(Icons.document_scanner_outlined),
-              label: const Text('Scan for diseases'),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            OutlinedButton.icon(
-              onPressed: _editBatch,
-              icon: const Icon(Icons.edit_outlined),
-              label: const Text('Edit batch'),
+                  const SizedBox(height: 6),
+                  Pill(batch.nextReminderSummary,
+                      bg: due ? c.peach : c.mint, fg: due ? c.badText : c.okText),
+                  const SizedBox(height: 6),
+                  Text('${batch.plantType} · day ${batch.daysSincePlanted}',
+                      style: AppTextStyles.k.copyWith(color: c.muted)),
+                ],
+              ),
             ),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _InfoChip extends StatelessWidget {
-  const _InfoChip({
-    required this.label,
-    required this.value,
-    this.highlight = false,
-  });
-
-  final String label;
-  final String value;
-  final bool highlight;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: AppTextStyles.labelSmall),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: AppTextStyles.titleSmall.copyWith(
-              color: highlight ? AppColors.primary : AppColors.foreground,
-            ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+      gap,
+      TwoUp(
+        left: Tile(
+          color: c.mint,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Planted', style: AppTextStyles.k.copyWith(color: c.muted)),
+              Text(formatDate(batch.plantedDate), style: AppTextStyles.title),
+            ],
           ),
-        ],
+        ),
+        right: Tile(
+          color: c.peach,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Next scan', style: AppTextStyles.k.copyWith(color: c.muted)),
+              Text(due ? 'Today' : formatDate(batch.nextReminderDate), style: AppTextStyles.title),
+            ],
+          ),
+        ),
       ),
-    );
+      gap,
+      Tile(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Timeline', style: AppTextStyles.title),
+            const SizedBox(height: 4),
+            BatchTimeline(events: _timeline),
+          ],
+        ),
+      ),
+      const SizedBox(height: 14),
+      ElevatedButton.icon(
+        onPressed: _scan,
+        icon: const Icon(Icons.photo_camera_outlined),
+        label: const Text('Scan this plant'),
+      ),
+      gap,
+      OutlinedButton.icon(
+        onPressed: _delete,
+        style: redOutline(context),
+        icon: const Icon(Icons.delete_outline_rounded),
+        label: const Text('Delete plant'),
+      ),
+    ];
   }
 }

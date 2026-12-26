@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
+
+import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 
-/// Body wrapper for a tab inside [MainShell].
-///
-/// The shell now owns the Scaffold and the bottom navigation, so this is just
-/// a safe-area scroll surface with the right bottom clearance for the floating
-/// nav bar.
+/// Body of a page inside [MainShell]: safe area plus optional pull-to-refresh.
 class AppShell extends StatelessWidget {
   const AppShell({super.key, required this.body, this.onRefresh});
 
@@ -16,45 +14,42 @@ class AppShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final content = SafeArea(bottom: false, child: body);
     if (onRefresh == null) return content;
-    return RefreshIndicator(onRefresh: onRefresh!, child: content);
+    return RefreshIndicator(
+      onRefresh: onRefresh!,
+      color: context.c.green,
+      backgroundColor: context.c.tile,
+      child: content,
+    );
   }
 }
 
-/// Scrolling column with screen padding and clearance for the floating nav.
+/// Scrolling page column with the standard margins and room for the
+/// floating nav.
 class AppScrollBody extends StatelessWidget {
-  const AppScrollBody({
-    super.key,
-    required this.children,
-    this.bottomPadding,
-    this.controller,
-  });
+  const AppScrollBody({super.key, required this.children, this.withNav = true});
 
   final List<Widget> children;
-
-  /// Defaults to the floating nav bar's height plus the device's bottom inset.
-  final double? bottomPadding;
-
-  final ScrollController? controller;
-
-  /// Clearance the floating bottom navigation needs on this device.
-  static double navClearance(BuildContext context) =>
-      AppSpacing.bottomNavClearance + MediaQuery.paddingOf(context).bottom;
+  final bool withNav;
 
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      controller: controller,
-      // Always scrollable so pull-to-refresh works even on a short screen.
+      // Always scrollable so pull-to-refresh works on a short page too.
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(
+        AppSpacing.page,
         AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.md,
-        bottomPadding ?? navClearance(context),
+        AppSpacing.page,
+        withNav ? AppSpacing.navClearance : AppSpacing.lg,
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: children,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const SizedBox(height: 14),
+            children[i],
+          ],
+        ],
       ),
     );
   }

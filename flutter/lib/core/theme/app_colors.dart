@@ -1,57 +1,100 @@
 import 'package:flutter/material.dart';
 
-/// Light botanical palette, deliberately small.
+/// Bloom palette: cream ground, white tiles, one green, four pastel tints.
 ///
-/// The rule is **one accent**: [primary] means "you can act on this" and
-/// nothing else. Status colours ([success], [error], [warning]) appear only
-/// where the status *is* the message. Everything else is ivory, white and three
-/// greys. Crop identity is carried by photographs, not colour — which is what
-/// let four crop accents, a gradient and a glow be deleted outright.
-///
-/// Values are contrast-measured, not eyeballed: every foreground/background
-/// pair in use clears WCAG AA. See `docs/UI_REWORK_PLAN.md`.
-class AppColors {
-  AppColors._();
+/// A [ThemeExtension] so light and dark swap together. Read it with
+/// `context.c`. Green means "you can act on this"; the tints only group
+/// content, and status always comes with a word, never colour alone.
+@immutable
+class AppColors extends ThemeExtension<AppColors> {
+  const AppColors({
+    required this.bg,
+    required this.tile,
+    required this.ink,
+    required this.muted,
+    required this.line,
+    required this.field,
+    required this.track,
+    required this.green,
+    required this.onGreen,
+    required this.link,
+    required this.peach,
+    required this.mint,
+    required this.lav,
+    required this.butter,
+    required this.badText,
+    required this.okText,
+    required this.unkBg,
+    required this.unkText,
+    required this.red,
+    required this.redLine,
+    required this.riskMedium,
+    required this.riskHigh,
+  });
 
-  // --- Surfaces ---------------------------------------------------------
-  static const Color background = Color(0xFFF5F7EF);
-  static const Color surface = Color(0xFFFFFFFF);
-  static const Color card = Color(0xFFFFFFFF);
+  final Color bg, tile, ink, muted, line, field, track;
+  final Color green, onGreen, link;
+  final Color peach, mint, lav, butter;
+  final Color badText, okText, unkBg, unkText;
+  final Color red, redLine, riskMedium, riskHigh;
 
-  /// Inset fills: progress tracks, skeletons, neutral icon wells.
-  static const Color cardElevated = Color(0xFFEEF2E7);
+  static const light = AppColors(
+    bg: Color(0xFFFBF7F2),
+    tile: Color(0xFFFFFFFF),
+    ink: Color(0xFF23302A),
+    muted: Color(0xFF4C5A52),
+    line: Color(0xFFEAE3D8),
+    field: Color(0xFFDDD6CB),
+    track: Color(0xFFF0EAE0),
+    green: Color(0xFF2E7D50),
+    onGreen: Color(0xFFFFFFFF),
+    link: Color(0xFF2E7D50),
+    peach: Color(0xFFFFE3D3),
+    mint: Color(0xFFDDF2E3),
+    lav: Color(0xFFE9E4FA),
+    butter: Color(0xFFFFF1C9),
+    badText: Color(0xFF8A3A0C),
+    okText: Color(0xFF1F6A41),
+    unkBg: Color(0xFFEFEAE2),
+    unkText: Color(0xFF4C5A52),
+    red: Color(0xFFA3321F),
+    redLine: Color(0xFFE8B5A8),
+    riskMedium: Color(0xFFB8650F),
+    riskHigh: Color(0xFFC2412D),
+  );
 
-  /// Soft botanical wash. Reserved for genuinely positive states — used as
-  /// generic decoration it stops reading as meaningful.
-  static const Color softGreen = Color(0xFFDCE8D5);
+  static const dark = AppColors(
+    bg: Color(0xFF111613),
+    tile: Color(0xFF1B221D),
+    ink: Color(0xFFECF1EC),
+    muted: Color(0xFFA8B4AB),
+    line: Color(0xFF2E3830),
+    field: Color(0xFF3A453C),
+    track: Color(0xFF2B352E),
+    green: Color(0xFF2E7D50),
+    onGreen: Color(0xFFFFFFFF),
+    link: Color(0xFF86D6A5),
+    peach: Color(0xFF3A2720),
+    mint: Color(0xFF1E3326),
+    lav: Color(0xFF29263F),
+    butter: Color(0xFF353017),
+    badText: Color(0xFFFFB59A),
+    okText: Color(0xFF9BE3B6),
+    unkBg: Color(0xFF262E28),
+    unkText: Color(0xFFC9D3CC),
+    red: Color(0xFFFFAA94),
+    redLine: Color(0xFF5A3127),
+    riskMedium: Color(0xFFF0A34A),
+    riskHigh: Color(0xFFFF8A73),
+  );
 
-  // --- Brand ------------------------------------------------------------
-  /// The single accent. The reference sage (#8EAD82) is 2.2:1 against white and
-  /// could not carry the white button label it was meant for; this reaches
-  /// 4.9:1 and still reads unmistakably sage.
-  static const Color primary = Color(0xFF5C7852);
-  static const Color primaryDark = Color(0xFF4B6642);
-  static const Color onPrimary = Color(0xFFFFFFFF);
+  @override
+  AppColors copyWith() => this;
 
-  // --- Text -------------------------------------------------------------
-  static const Color foreground = Color(0xFF243126);
-  static const Color foregroundSecondary = Color(0xFF4A554B);
-  static const Color muted = Color(0xFF5F685F);
-  static const Color mutedForeground = Color(0xFF737C73);
+  @override
+  AppColors lerp(AppColors? other, double t) => t < 0.5 || other == null ? this : other;
+}
 
-  // --- Lines ------------------------------------------------------------
-  static const Color border = Color(0xFFC9D4C2);
-  static const Color divider = Color(0xFFD8E0D3);
-
-  // --- Status -----------------------------------------------------------
-  // Only where the status is the point: health badges, risk, errors.
-  static const Color success = Color(0xFF40734A);
-  static const Color error = Color(0xFFB04A35);
-  static const Color warning = Color(0xFF946627);
-
-  /// Agronomic severity. Distinct from model confidence, which is never
-  /// coloured by value — see `ConfidenceIndicator`.
-  static const Color riskLow = success;
-  static const Color riskMedium = warning;
-  static const Color riskHigh = error;
+extension AppColorsX on BuildContext {
+  AppColors get c => Theme.of(this).extension<AppColors>()!;
 }

@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
+
 import '../theme/app_colors.dart';
-import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
-import 'app_card.dart';
+import 'bloom.dart';
 
-/// Exhaustive screen states, so no screen improvises its own.
+/// Every list screen is in exactly one of these.
 enum ViewStatus { loading, ready, empty, error }
 
-/// Friendly "nothing here yet" panel with an optional way forward.
+/// "Nothing here yet", with a way forward.
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
@@ -17,7 +17,6 @@ class EmptyState extends StatelessWidget {
     required this.message,
     this.actionLabel,
     this.onAction,
-    this.compact = false,
     this.footer,
   });
 
@@ -26,54 +25,37 @@ class EmptyState extends StatelessWidget {
   final String message;
   final String? actionLabel;
   final VoidCallback? onAction;
-
-  /// Optional content below the action — e.g. the supported-crop strip, which
-  /// answers "what can I track?" at the moment the user asks it.
   final Widget? footer;
-
-  /// Inline variant for a section inside a longer screen.
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: EdgeInsets.all(compact ? AppSpacing.md : AppSpacing.xl),
+    final c = context.c;
+    return Tile(
+      padding: const EdgeInsets.all(22),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: compact ? 48 : 64,
-            height: compact ? 48 : 64,
-            decoration: const BoxDecoration(
-              color: AppColors.cardElevated,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              icon,
-              size: compact ? 24 : 30,
-              color: AppColors.muted,
-            ),
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(color: c.mint, shape: BoxShape.circle),
+            child: Icon(icon, size: 24, color: c.okText),
           ),
-          SizedBox(height: compact ? AppSpacing.sm : AppSpacing.md),
-          Text(
-            title,
-            style: AppTextStyles.titleLarge,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            message,
-            style: AppTextStyles.bodyMedium,
-            textAlign: TextAlign.center,
-          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(title, style: AppTextStyles.title.copyWith(fontSize: 17)),
+          const SizedBox(height: AppSpacing.xxs),
+          Text(message, style: AppTextStyles.k.copyWith(color: c.muted, fontSize: 14)),
           if (actionLabel != null && onAction != null) ...[
-            SizedBox(height: compact ? AppSpacing.sm : AppSpacing.md),
-            ElevatedButton(onPressed: onAction, child: Text(actionLabel!)),
+            const SizedBox(height: AppSpacing.md),
+            ElevatedButton(
+              onPressed: onAction,
+              style: ElevatedButton.styleFrom(minimumSize: const Size(64, 44)),
+              child: Text(actionLabel!),
+            ),
           ],
           if (footer != null) ...[
-            SizedBox(height: compact ? AppSpacing.md : AppSpacing.lg),
-            const Divider(height: 1),
-            SizedBox(height: compact ? AppSpacing.md : AppSpacing.lg),
+            const SizedBox(height: AppSpacing.md),
+
             footer!,
           ],
         ],
@@ -82,7 +64,7 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// Human-readable failure panel. Never render a raw exception here.
+/// A failure in words a person can act on. Never a raw exception.
 class ErrorState extends StatelessWidget {
   const ErrorState({
     super.key,
@@ -90,40 +72,28 @@ class ErrorState extends StatelessWidget {
     this.title = 'Something went wrong',
     this.onRetry,
     this.retryLabel = 'Try again',
-    this.compact = false,
   });
 
   final String message;
   final String title;
   final VoidCallback? onRetry;
   final String retryLabel;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: EdgeInsets.all(compact ? AppSpacing.md : AppSpacing.lg),
+    final c = context.c;
+    return Tile(
+      padding: const EdgeInsets.all(22),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: compact ? 48 : 64,
-            height: compact ? 48 : 64,
-            decoration: BoxDecoration(
-              color: AppColors.error.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.cloud_off_rounded,
-              size: compact ? 24 : 30,
-              color: AppColors.error,
-            ),
-          ),
-          SizedBox(height: compact ? AppSpacing.sm : AppSpacing.md),
-          Text(title, style: AppTextStyles.titleLarge, textAlign: TextAlign.center),
-          const SizedBox(height: 6),
-          Text(message, style: AppTextStyles.bodyMedium, textAlign: TextAlign.center),
+          Icon(Icons.cloud_off_rounded, size: 28, color: c.red),
+          const SizedBox(height: AppSpacing.sm),
+          Text(title, style: AppTextStyles.title.copyWith(fontSize: 17)),
+          const SizedBox(height: AppSpacing.xxs),
+          Text(message, style: AppTextStyles.k.copyWith(color: c.muted, fontSize: 14)),
           if (onRetry != null) ...[
-            SizedBox(height: compact ? AppSpacing.sm : AppSpacing.md),
+            const SizedBox(height: AppSpacing.md),
             OutlinedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -136,10 +106,9 @@ class ErrorState extends StatelessWidget {
   }
 }
 
-/// Skeleton placeholders. Shape mirrors the real content, so the screen does
-/// not visibly jump when data lands.
+/// Placeholder rows shaped like the content, so nothing jumps when it lands.
 class LoadingState extends StatefulWidget {
-  const LoadingState({super.key, this.rows = 3, this.rowHeight = 76});
+  const LoadingState({super.key, this.rows = 3, this.rowHeight = 72});
 
   final int rows;
   final double rowHeight;
@@ -150,15 +119,17 @@ class LoadingState extends StatefulWidget {
 
 class _LoadingStateState extends State<LoadingState>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1100),
-  );
+  // Created in initState, not lazily: under reduced motion build never reads
+  // it, and a lazy field would first be created inside dispose().
+  late final AnimationController _controller;
 
   @override
   void initState() {
     super.initState();
-    _controller.repeat(reverse: true);
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
   }
 
   @override
@@ -169,25 +140,29 @@ class _LoadingStateState extends State<LoadingState>
 
   @override
   Widget build(BuildContext context) {
-    // Static skeletons when the user has asked for reduced motion.
     final animate = !MediaQuery.disableAnimationsOf(context);
-
-    return Column(
-      children: List.generate(widget.rows, (i) {
-        final skeleton = Container(
-          height: widget.rowHeight,
-          margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-          decoration: BoxDecoration(
-            color: AppColors.cardElevated,
-            borderRadius: AppRadius.card,
-          ),
-        );
-        if (!animate) return skeleton;
-        return FadeTransition(
-          opacity: Tween(begin: 0.45, end: 0.9).animate(_controller),
-          child: skeleton,
-        );
-      }),
+    return Semantics(
+      label: 'Loading',
+      child: Column(
+        children: [
+          for (var i = 0; i < widget.rows; i++)
+            Builder(builder: (context) {
+              final box = Container(
+                height: widget.rowHeight,
+                margin: const EdgeInsets.only(bottom: AppSpacing.gap),
+                decoration: BoxDecoration(
+                  color: context.c.tile,
+                  borderRadius: BorderRadius.circular(AppSpacing.tile),
+                ),
+              );
+              if (!animate) return box;
+              return FadeTransition(
+                opacity: Tween(begin: 0.5, end: 1.0).animate(_controller),
+                child: box,
+              );
+            }),
+        ],
+      ),
     );
   }
 }

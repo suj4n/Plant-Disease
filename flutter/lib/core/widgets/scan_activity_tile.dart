@@ -1,13 +1,11 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
-import '../theme/app_radius.dart';
-import '../theme/app_spacing.dart';
-import '../theme/app_text_styles.dart';
-import 'app_card.dart';
 
-/// One past diagnosis: thumbnail, disease, plant, confidence, when.
+import '../theme/app_colors.dart';
+import '../theme/app_text_styles.dart';
+import 'bloom.dart';
+
+/// One past diagnosis: round leaf photo, what it was, crop and time, and a
+/// confidence chip tinted by the outcome (the outcome is also spoken).
 class ScanActivityTile extends StatelessWidget {
   const ScanActivityTile({
     super.key,
@@ -23,7 +21,7 @@ class ScanActivityTile extends StatelessWidget {
 
   final String title;
 
-  /// Relative time, e.g. "2 hours ago".
+  /// When, e.g. "2h ago".
   final String subtitle;
 
   /// Whole percent, 0-100.
@@ -36,105 +34,63 @@ class ScanActivityTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = !isIdentifiable
-        ? AppColors.muted
-        : (isHealthy ? AppColors.success : AppColors.error);
+    final c = context.c;
+    final status = !isIdentifiable ? 'Unidentified' : isHealthy ? 'Healthy' : 'Needs care';
+    final meta = [
+      if (plant != null && plant!.isNotEmpty) plant!,
+      if (subtitle.isNotEmpty) subtitle,
+    ].join(' · ');
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      onTap: onTap,
-      semanticLabel: '$title, $subtitle, $confidence percent confidence',
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
-          _Thumbnail(imagePath: imagePath, accent: accent),
-          const SizedBox(width: AppSpacing.sm),
+          LeafPhoto(path: imagePath, plantType: plant, size: 44),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  title,
-                  style: AppTextStyles.titleMedium,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (plant != null && plant!.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    plant!,
-                    style: AppTextStyles.bodySmall,
+                Text(title,
+                    style: AppTextStyles.label,
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-                const SizedBox(height: 2),
-                Text(subtitle, style: AppTextStyles.labelSmall),
+                    overflow: TextOverflow.ellipsis),
+                Text(meta,
+                    style: AppTextStyles.k.copyWith(color: c.muted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
               ],
             ),
           ),
-          const SizedBox(width: AppSpacing.xs),
-          if (isIdentifiable)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '$confidence%',
-                  style: AppTextStyles.titleMedium.copyWith(color: accent),
-                ),
-                Text('confidence', style: AppTextStyles.labelSmall),
-              ],
+          if (isIdentifiable) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: isHealthy ? c.mint : c.peach,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text('$confidence%',
+                  style: AppTextStyles.label.copyWith(
+                    fontSize: 13,
+                    color: isHealthy ? c.okText : c.badText,
+                  )),
             ),
+          ],
         ],
       ),
     );
-  }
-}
 
-class _Thumbnail extends StatelessWidget {
-  const _Thumbnail({required this.imagePath, required this.accent});
-
-  final String? imagePath;
-  final Color accent;
-
-  static const double _size = 52;
-
-  @override
-  Widget build(BuildContext context) {
-    final path = imagePath;
-    final radius = BorderRadius.circular(AppRadius.md);
-
-    if (path != null && path.isNotEmpty && !path.startsWith('http')) {
-      final file = File(path);
-      if (file.existsSync()) {
-        return ClipRRect(
-          borderRadius: radius,
-          child: Image.file(
-            file,
-            width: _size,
-            height: _size,
-            fit: BoxFit.cover,
-            // Decode at display size rather than full camera resolution.
-            cacheWidth: (_size * MediaQuery.devicePixelRatioOf(context)).round(),
-            errorBuilder: (_, __, ___) => _fallback(),
-          ),
-        );
-      }
-    }
-
-    return _fallback();
-  }
-
-  Widget _fallback() {
-    return Container(
-      width: _size,
-      height: _size,
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Icon(Icons.eco_rounded, color: accent, size: 24),
+    return Semantics(
+      label: [
+        title,
+        status,
+        if (meta.isNotEmpty) meta,
+        if (isIdentifiable) '$confidence percent confidence',
+      ].join(', '),
+      button: onTap != null,
+      excludeSemantics: true,
+      child: onTap == null ? row : InkWell(onTap: onTap, child: row),
     );
   }
 }
